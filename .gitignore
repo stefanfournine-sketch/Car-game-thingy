@@ -1,0 +1,6 @@
+build/
+dist/
+*.keystore
+*.jks
+*.idsig
+.DS_Store
