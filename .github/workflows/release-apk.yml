@@ -1,0 +1,30 @@
+name: Attach APK to Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  attach-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload signed APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          APK_PATH="releases/OverdriveBay-${TAG}.apk"
+          if [ ! -f "${APK_PATH}" ]; then
+            ./build-apk.sh
+            APK_PATH="$(ls dist/*.apk | head -n 1)"
+          fi
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK_PATH}" --clobber
+          else
+            gh release create "${TAG}" "${APK_PATH}" --title "Overdrive Bay ${TAG} (Android APK)" --generate-notes
+          fi
