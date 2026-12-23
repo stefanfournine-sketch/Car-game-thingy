@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070b14" />
+  <title>Overdrive Bay — Open World</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Title Screen Overlay (floats over live animated city flyover!) -->
+  <div id="titleOverlay" class="overlay visible">
+    <div class="title-card">
+      <div class="title-badge">OPEN WORLD SANDBOX</div>
+      <h1 class="title-logo">OVERDRIVE <span>BAY</span></h1>
+      <p class="title-sub">5 Seamless Districts • 2.5D Neon City • Stunt Park • Police Chases • 6 Unlockable Cars</p>
+      <div class="title-actions">
+        <button id="btnPlay" class="btn-primary pulse">TAP TO DRIVE</button>
+        <button id="btnTitleGarage" class="btn-secondary">GARAGE</button>
+      </div>
+      <div class="title-hint">Landscape touch controls • Tap minimap anytime to Fast Travel or set GPS</div>
+    </div>
+  </div>
+
+  <!-- Live Driving HUD -->
+  <div id="hud" class="hud hidden">
+    <!-- Top Left: Minimap + Economy/Heat -->
+    <div class="hud-top-left">
+      <button id="minimapBtn" class="minimap-wrap" aria-label="Open Full World Map">
+        <canvas id="minimapCanvas" width="128" height="128"></canvas>
+        <span class="minimap-tag">MAP</span>
+      </button>
+      <div class="hud-status-col">
+        <div class="stat-pill cash-pill">
+          <span class="pill-icon">$</span>
+          <span id="hudCash">1,200</span>
+        </div>
+        <div class="stat-pill district-pill" id="hudDistrict">NEON DOWNTOWN</div>
+        <div class="stat-pill crates-pill">
+          <span>★</span>
+          <span id="hudCrates">0/18</span>
+        </div>
+        <div id="heatWrap" class="heat-wrap hidden">
+          <div id="heatStars" class="heat-stars">★</div>
+          <div id="heatBarTrack" class="heat-bar-track hidden">
+            <div id="heatBarFill" class="heat-bar-fill"></div>
+          </div>
+          <div id="heatStatusText" class="heat-status-text">PURSUIT</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Center: Mission Bar / Drift Combo / District Banner -->
+    <div class="hud-top-center">
+      <div id="missionHud" class="mission-hud hidden">
+        <div class="mission-hud-top">
+          <span id="missionTitle" class="mission-title">NEON STREET SPRINT</span>
+          <span id="missionTimer" class="mission-timer">45.0s</span>
+          <button id="btnCancelMission" class="mission-cancel" title="Cancel Mission">✕</button>
+        </div>
+        <div id="missionProgress" class="mission-progress">CHECKPOINT 1 / 8</div>
+      </div>
+
+      <div id="driftBadge" class="drift-badge hidden">
+        <span class="drift-label">DRIFT</span>
+        <span id="driftScore">0</span>
+        <span id="driftMult" class="drift-mult">x1</span>
+      </div>
+
+      <div id="bannerToast" class="banner-toast hidden">
+        <div id="bannerTitle" class="banner-title">NEON DOWNTOWN</div>
+        <div id="bannerSub" class="banner-sub">High-Rise Financial Core</div>
+      </div>
+    </div>
+
+    <!-- Top Right: Quick Utility Buttons -->
+    <div class="hud-top-right">
+      <button id="btnHudGarage" class="icon-btn" title="Garage">🚗<span>GARAGE</span></button>
+      <button id="btnTimeCycle" class="icon-btn" title="Time of Day"><span id="timeIcon">☀️</span><span id="timeLabel">AUTO</span></button>
+      <button id="btnHorn" class="icon-btn" title="Horn / Siren">📣<span>HORN</span></button>
+      <button id="btnPause" class="icon-btn" title="Menu">⚙️<span>MENU</span></button>
+    </div>
+
+    <!-- Bottom Center: Speedometer + Nitro + Armor -->
+    <div class="hud-bottom-center">
+      <div class="gauge-cluster">
+        <div class="bar-group">
+          <div class="bar-label"><span>ARMOR</span><span id="hpText">100%</span></div>
+          <div class="bar-track"><div id="hpBar" class="bar-fill hp-fill"></div></div>
+        </div>
+        <div class="speed-box">
+          <div id="hudSpeed" class="speed-val">0</div>
+          <div class="speed-unit">KM/H</div>
+        </div>
+        <div class="bar-group">
+          <div class="bar-label"><span>NITRO</span><span id="nitroText">100%</span></div>
+          <div class="bar-track"><div id="nitroBar" class="bar-fill nitro-fill"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Left: Multi-touch Steering Controls -->
+    <div id="steerButtonsWrap" class="controls-left">
+      <div id="steerPad" class="steer-pad">
+        <div id="btnLeft" class="ctrl-btn steer-btn">◀</div>
+        <div id="btnRight" class="ctrl-btn steer-btn">▶</div>
+      </div>
+    </div>
+
+    <div id="joystickWrap" class="controls-left hidden">
+      <div id="joystickBase" class="joystick-base">
+        <div id="joystickKnob" class="joystick-knob"></div>
+      </div>
+    </div>
+
+    <!-- Bottom Right: Pedals, Drift & Nitro -->
+    <div class="controls-right">
+      <div class="right-top-row">
+        <div id="btnDrift" class="ctrl-btn action-btn drift-btn">DRIFT</div>
+        <div id="btnNitro" class="ctrl-btn action-btn nitro-btn">NITRO</div>
+      </div>
+      <div class="right-bottom-row">
+        <div id="btnBrake" class="ctrl-btn pedal-btn brake-btn">REV</div>
+        <div id="btnGas" class="ctrl-btn pedal-btn gas-btn">GAS</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Garage Modal -->
+  <div id="garageModal" class="modal hidden">
+    <div class="modal-sheet garage-sheet">
+      <div class="modal-header">
+        <div>
+          <h2>GARAGE &amp; TUNING</h2>
+          <div class="modal-sub">Unlock rides, upgrade performance &amp; customize paint</div>
+        </div>
+        <div class="modal-header-right">
+          <div class="stat-pill cash-pill"><span>$</span><span id="garageCash">1,200</span></div>
+          <button id="btnCloseGarage" class="btn-close">DRIVE ✕</button>
+        </div>
+      </div>
+      <div class="garage-body">
+        <div id="garageCarList" class="garage-car-list"></div>
+        <div id="garageDetail" class="garage-detail"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full Island World Map Modal -->
+  <div id="mapModal" class="modal hidden">
+    <div class="modal-sheet map-sheet">
+      <div class="modal-header">
+        <div>
+          <h2>OVERDRIVE BAY MAP</h2>
+          <div class="modal-sub">Tap anywhere on the island to set a GPS waypoint, or Fast Travel</div>
+        </div>
+        <button id="btnCloseMap" class="btn-close">CLOSE ✕</button>
+      </div>
+      <div class="map-body">
+        <div class="map-canvas-wrap">
+          <canvas id="fullMapCanvas" width="380" height="380"></canvas>
+        </div>
+        <div class="map-sidebar">
+          <div class="map-legend">
+            <div><span class="dot cyan"></span> Street Race</div>
+            <div><span class="dot pink"></span> Drift Event</div>
+            <div><span class="dot orange"></span> Smash Event</div>
+            <div><span class="dot green"></span> Repair &amp; Nitro</div>
+            <div><span class="dot gold"></span> Hidden Crate ($1.5k)</div>
+          </div>
+          <div class="map-section-title">FAST TRAVEL</div>
+          <div id="fastTravelList" class="fast-travel-list"></div>
+          <button id="btnClearWaypoint" class="btn-secondary small-btn">Clear GPS Waypoint</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause & Settings Modal -->
+  <div id="pauseModal" class="modal hidden">
+    <div class="modal-sheet pause-sheet">
+      <div class="modal-header">
+        <div>
+          <h2>MENU &amp; SETTINGS</h2>
+          <div class="modal-sub">Tune controls, toggle police &amp; view island records</div>
+        </div>
+        <button id="btnResume" class="btn-close">RESUME ✕</button>
+      </div>
+      <div class="pause-grid">
+        <div class="setting-group">
+          <div class="setting-row">
+            <span>Steering Controls</span>
+            <button id="optControlMode" class="toggle-btn">Buttons</button>
+          </div>
+          <div class="setting-row">
+            <span>Sound Effects</span>
+            <button id="optSound" class="toggle-btn on">ON</button>
+          </div>
+          <div class="setting-row">
+            <span>Vibration / Haptics</span>
+            <button id="optHaptics" class="toggle-btn on">ON</button>
+          </div>
+          <div class="setting-row">
+            <span>Chill Mode (No Police)</span>
+            <button id="optChill" class="toggle-btn">OFF</button>
+          </div>
+          <div class="setting-row">
+            <span>Unstuck / Repair Car</span>
+            <button id="btnRespawnRoad" class="toggle-btn">RESET TO ROAD</button>
+          </div>
+        </div>
+        <div class="stats-card">
+          <div class="map-section-title">ISLAND RECORDS</div>
+          <div id="recordsList" class="records-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/cars.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
