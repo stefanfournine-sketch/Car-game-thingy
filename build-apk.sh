@@ -35,8 +35,8 @@ echo "==> Linking resources & assets..."
   -A "${BUILD_DIR}/assets" \
   --min-sdk-version 24 \
   --target-sdk-version 35 \
-  --version-code 1 \
-  --version-name "1.0.0" \
+  --version-code 2 \
+  --version-name "1.1.0" \
   "${BUILD_DIR}/res_compiled/resources.zip"
 
 echo "==> Compiling Java sources..."
@@ -53,18 +53,24 @@ echo "==> Adding classes.dex to APK..."
 echo "==> Aligning APK..."
 "${ZIPALIGN}" -p -f 4 "${BUILD_DIR}/unsigned.apk" "${BUILD_DIR}/aligned.apk"
 
-echo "==> Generating release signing key..."
-keytool -genkeypair -v \
-  -keystore "${KEYSTORE}" \
-  -storepass "${KEY_PASS}" \
-  -keypass "${KEY_PASS}" \
-  -alias "${KEY_ALIAS}" \
-  -keyalg RSA \
-  -keysize 2048 \
-  -validity 10000 \
-  -dname "CN=Overdrive Bay, OU=Games, O=CarGameThingy, L=Bay, ST=CA, C=US" >/dev/null 2>&1
+PERSISTED_KS="${HOME}/.overdrivebay-release.keystore"
+if [ -f "${PERSISTED_KS}" ]; then
+  echo "==> Reusing existing release signing key..."
+  cp "${PERSISTED_KS}" "${KEYSTORE}"
+else
+  echo "==> Generating release signing key..."
+  keytool -genkeypair -v \
+    -keystore "${KEYSTORE}" \
+    -storepass "${KEY_PASS}" \
+    -keypass "${KEY_PASS}" \
+    -alias "${KEY_ALIAS}" \
+    -keyalg RSA \
+    -keysize 2048 \
+    -validity 10000 \
+    -dname "CN=Overdrive Bay, OU=Games, O=CarGameThingy, L=Bay, ST=CA, C=US" >/dev/null 2>&1
+fi
 
-OUT_APK="${DIST_DIR}/OverdriveBay-v1.0.0.apk"
+OUT_APK="${DIST_DIR}/OverdriveBay-v1.1.0.apk"
 echo "==> Signing APK..."
 "${APKSIGNER}" sign \
   --ks "${KEYSTORE}" \

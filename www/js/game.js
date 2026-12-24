@@ -1,4 +1,4 @@
-// Overdrive Bay — Main Game Controller, Touch/Keyboard Input, Missions, Heat & UI
+// Overdrive Bay v1.1 — Main Game Controller (Brake-to-Drift, 3x World, Rally Garage Stats)
 (function () {
   const Cars = window.OverdriveCars;
   const Audio = window.OverdriveAudio;
@@ -39,14 +39,14 @@
   const traffic = new Ent.TrafficManager(world);
 
   const state = {
-    mode: 'title', // 'title' | 'playing' | 'garage' | 'map' | 'paused'
+    mode: 'title',
     prevMode: 'title',
     world,
     save,
     player,
     fx,
     traffic,
-    timeOfDay: 0.48, // Start at gorgeous golden-hour sunset!
+    timeOfDay: 0.49, // Start at sunset so streetlights & glowing building windows shine immediately!
     heat: 0,
     heatCrimeScore: 0,
     cooldownTimer: 0,
@@ -62,7 +62,6 @@
     saveDirtyTimer: 0
   };
 
-  // Unified Input State (supports multi-touch buttons, joystick, and keyboard simultaneously!)
   const input = {
     gas: 0,
     brake: 0,
@@ -76,16 +75,12 @@
     steer: 0,
     steerPointerId: null,
     joySteer: 0,
-    joyGas: 0,
-    joyBrake: 0,
     joyPointerId: null,
     gasPointers: new Set(),
     brakePointers: new Set(),
-    driftPointers: new Set(),
     nitroPointers: new Set()
   };
 
-  // DOM References
   const el = {
     titleOverlay: document.getElementById('titleOverlay'),
     hud: document.getElementById('hud'),
@@ -123,7 +118,6 @@
     joystickKnob: document.getElementById('joystickKnob'),
     btnGas: document.getElementById('btnGas'),
     btnBrake: document.getElementById('btnBrake'),
-    btnDrift: document.getElementById('btnDrift'),
     btnNitro: document.getElementById('btnNitro'),
     garageModal: document.getElementById('garageModal'),
     garageCash: document.getElementById('garageCash'),
@@ -162,7 +156,7 @@
       state.heat = newHeat;
       state.cooldownTimer = 0;
       haptic(45);
-      showBanner(`WANTED LEVEL ${'★'.repeat(state.heat)}`, 'Outrun the police to earn an Escape Bonus!', 2.5);
+      showBanner(`WANTED LEVEL ${'★'.repeat(state.heat)}`, 'Outrun the police for an Escape Bonus!', 2.5);
     }
   }
 
@@ -199,9 +193,7 @@
   }
 
   function setMode(newMode) {
-    if (state.mode !== newMode) {
-      state.prevMode = state.mode;
-    }
+    if (state.mode !== newMode) state.prevMode = state.mode;
     state.mode = newMode;
 
     el.titleOverlay.classList.toggle('hidden', newMode !== 'title');
@@ -212,9 +204,7 @@
 
     const paused = newMode !== 'playing';
     Audio.setPaused(paused);
-    if (paused) {
-      clearAllInputs();
-    }
+    if (paused) clearAllInputs();
 
     if (newMode === 'garage') {
       state.garagePreviewCarId = state.save.selectedCar;
@@ -230,23 +220,19 @@
     touchState.steer = 0;
     touchState.steerPointerId = null;
     touchState.joySteer = 0;
-    touchState.joyGas = 0;
-    touchState.joyBrake = 0;
     touchState.joyPointerId = null;
     touchState.gasPointers.clear();
     touchState.brakePointers.clear();
-    touchState.driftPointers.clear();
     touchState.nitroPointers.clear();
     el.btnLeft.classList.remove('active');
     el.btnRight.classList.remove('active');
     el.btnGas.classList.remove('active');
     el.btnBrake.classList.remove('active');
-    el.btnDrift.classList.remove('active');
     el.btnNitro.classList.remove('active');
     el.joystickKnob.style.transform = 'translate(0px, 0px)';
   }
 
-  // ---- Multi-Touch Controls Wiring ----
+  // ---- Clean 2-Hand Multi-Touch Controls ----
   function wireHoldButton(domEl, setRef) {
     domEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -265,10 +251,8 @@
 
   wireHoldButton(el.btnGas, touchState.gasPointers);
   wireHoldButton(el.btnBrake, touchState.brakePointers);
-  wireHoldButton(el.btnDrift, touchState.driftPointers);
   wireHoldButton(el.btnNitro, touchState.nitroPointers);
 
-  // Sliding Left/Right Steering Pad (you can smoothly slide thumb between Left and Right!)
   function updateSteerPadFromEvent(e) {
     const rect = el.steerPad.getBoundingClientRect();
     const relX = (e.clientX - rect.left) / rect.width;
@@ -308,7 +292,6 @@
   el.steerPad.addEventListener('pointerup', endSteer);
   el.steerPad.addEventListener('pointercancel', endSteer);
 
-  // Virtual Joystick (optional mode in Settings)
   function updateJoystick(e) {
     const rect = el.joystickBase.getBoundingClientRect();
     const cx = rect.left + rect.width * 0.5;
@@ -345,7 +328,6 @@
   el.joystickBase.addEventListener('pointerup', endJoy);
   el.joystickBase.addEventListener('pointercancel', endJoy);
 
-  // Keyboard support (great for testing & Bluetooth controllers/keyboards!)
   window.addEventListener('keydown', (e) => {
     Audio.init();
     keys[e.code] = true;
@@ -369,7 +351,7 @@
     Audio.init();
     haptic(25);
     setMode('playing');
-    showBanner('WELCOME TO OVERDRIVE BAY', 'Explore 5 districts • Drive into glowing beacons for missions!', 3.2);
+    showBanner('METRO DOWNTOWN', 'Tap Brake while turning at speed to drift!', 2.8);
   });
 
   document.getElementById('btnTitleGarage').addEventListener('click', () => {
@@ -422,7 +404,6 @@
     renderMapModal();
   });
 
-  // Settings Toggles
   el.optControlMode.addEventListener('click', () => {
     state.save.settings.controlMode = state.save.settings.controlMode === 'buttons' ? 'joystick' : 'buttons';
     applyControlVisibility();
@@ -459,20 +440,18 @@
     showBanner('CAR RECOVERED', `Reset in ${dist.name}`, 2.0);
   });
 
-  // Full Map Tap-to-Waypoint
   el.fullMapCanvas.addEventListener('click', (e) => {
     const rect = el.fullMapCanvas.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / rect.width;
     const ny = (e.clientY - rect.top) / rect.height;
     state.waypoint = {
-      x: Ent.clamp(nx * world.WORLD_SIZE, 400, world.WORLD_SIZE - 400),
-      y: Ent.clamp(ny * world.WORLD_SIZE, 400, world.WORLD_SIZE - 400)
+      x: Ent.clamp(nx * world.WORLD_SIZE, 600, world.WORLD_SIZE - 600),
+      y: Ent.clamp(ny * world.WORLD_SIZE, 600, world.WORLD_SIZE - 600)
     };
     haptic(20);
     renderer.renderFullMap(el.fullMapCanvas, state);
   });
 
-  // Android Native Back Button Hook
   window.onAndroidBackPressed = function () {
     if (state.mode === 'garage' || state.mode === 'map' || state.mode === 'paused') {
       setMode('playing');
@@ -485,7 +464,7 @@
     return false;
   };
 
-  // ---- Garage Rendering ----
+  // ---- Garage Rendering (includes Dirt Speed stat for Rally Car!) ----
   function renderGarage() {
     el.garageCash.textContent = state.save.cash.toLocaleString();
     el.garageCarList.innerHTML = '';
@@ -514,9 +493,11 @@
     const owned = state.save.ownedCars.includes(carId);
     const equipped = state.save.selectedCar === carId;
 
+    const roadKmh = Math.round(stats.maxSpeed * 0.36);
+    const dirtKmh = Math.round(stats.maxSpeed * stats.offroadFactor * 0.36);
     const speedPct = Math.min(100, Math.round((stats.maxSpeed / 1000) * 100));
+    const dirtPct = Math.min(100, Math.round(((stats.maxSpeed * stats.offroadFactor) / 860) * 100));
     const accelPct = Math.min(100, Math.round((stats.accel / 1050) * 100));
-    const driftPct = Math.min(100, Math.round(((4.0 - stats.driftGrip) / 2.6) * 100));
     const armorPct = Math.min(100, Math.round((stats.hp / 320) * 100));
 
     let actionBtnHtml = '';
@@ -532,7 +513,7 @@
     const up = stats.upgradeLevels;
     const upMeta = [
       ['engine', 'Engine Power'],
-      ['drift', 'Drift & Tires'],
+      ['drift', 'Handling & Tires'],
       ['nitro', 'Nitro Tank'],
       ['armor', 'Chassis Armor']
     ];
@@ -548,9 +529,9 @@
       </div>
 
       <div class="stats-bars">
-        <div class="stat-bar-row"><span><em>Top Speed</em><em>${Math.round(stats.maxSpeed * 0.36)} km/h</em></span><div class="stat-track"><div class="stat-fill" style="width:${speedPct}%"></div></div></div>
+        <div class="stat-bar-row"><span><em>Road Top Speed</em><em>${roadKmh} km/h</em></span><div class="stat-track"><div class="stat-fill" style="width:${speedPct}%"></div></div></div>
+        <div class="stat-bar-row"><span><em>Dirt / Rally Speed</em><em>${dirtKmh} km/h</em></span><div class="stat-track"><div class="stat-fill dirt-fill" style="width:${dirtPct}%"></div></div></div>
         <div class="stat-bar-row"><span><em>Acceleration</em><em>${accelPct}</em></span><div class="stat-track"><div class="stat-fill" style="width:${accelPct}%"></div></div></div>
-        <div class="stat-bar-row"><span><em>Drift Control</em><em>${driftPct}</em></span><div class="stat-track"><div class="stat-fill" style="width:${driftPct}%"></div></div></div>
         <div class="stat-bar-row"><span><em>Armor</em><em>${stats.hp} HP</em></span><div class="stat-track"><div class="stat-fill" style="width:${armorPct}%"></div></div></div>
       </div>
 
@@ -560,14 +541,14 @@
           <div class="swatches" id="paintSwatches"></div>
         </div>
         <div>
-          <div class="swatch-section-title">NEON UNDERGLOW</div>
+          <div class="swatch-section-title">UNDERGLOW</div>
           <div class="swatches" id="glowSwatches"></div>
         </div>
         <div>
           <div class="swatch-section-title">PERFORMANCE UPGRADES</div>
           <div class="upgrade-grid" id="upgradeGrid"></div>
         </div>
-      ` : '<div style="font-size:12px;color:#94a3b8;padding-top:6px;">Buy this ride to unlock custom paint, neon underglow &amp; performance upgrades!</div>'}
+      ` : '<div style="font-size:12px;color:#94a3b8;padding-top:6px;">Buy this ride to unlock custom paint, underglow &amp; performance upgrades!</div>'}
     `;
 
     const actionBtn = document.getElementById('btnCarAction');
@@ -711,7 +692,6 @@
     `;
   }
 
-  // ---- Mission Logic ----
   function startMission(m) {
     state.activeMission = {
       ...m,
@@ -744,7 +724,6 @@
     }
   }
 
-  // ---- Player Event Callbacks ----
   const playerCallbacks = {
     onDistance(px) {
       state.save.totalDistanceKm += px / 9500;
@@ -761,16 +740,16 @@
     onTrafficHit(speed) {
       addHeat(Math.round(speed * 0.22));
     },
-    onNearMiss(x, y) {
+    onNearMiss() {
       addCash(75);
       player.nitro = Math.min(player.stats.nitroCapacity, player.nitro + 12);
       fx.addPopup(player.x, player.y - 24, 'NEAR MISS +$75', '#38bdf8', 0.95);
     },
-    onDriftBanked(points, mult) {
+    onDriftBanked(points) {
       const cashReward = Math.max(40, Math.round(points * 0.14));
       addCash(cashReward);
       if (points > state.save.bestDrift) state.save.bestDrift = points;
-      fx.addPopup(player.x, player.y - 26, `DRIFT ${points.toLocaleString()} +$${cashReward}`, '#ff2a85', 1.1);
+      fx.addPopup(player.x, player.y - 26, `DRIFT ${points.toLocaleString()} +$${cashReward}`, '#fb7185', 1.1);
       haptic(22);
       if (state.activeMission && state.activeMission.type === 'drift') {
         state.activeMission.score += points;
@@ -784,7 +763,7 @@
       haptic(30);
       fx.addPopup(player.x, player.y - 24, `${ramp.name.toUpperCase()}!`, '#facc15', 1.05);
     },
-    onJumpLand(meters, rampId, rampName) {
+    onJumpLand(meters, rampId) {
       const reward = meters * 12;
       addCash(reward);
       const prevBest = state.save.bestJumps[rampId] || 0;
@@ -824,12 +803,10 @@
     }
   };
 
-  // ---- World Interactions Update ----
   function updateWorldInteractions(dt) {
     const px = player.x;
     const py = player.y;
 
-    // 1. District Detection Banner
     const dist = world.getDistrict(px, py);
     if (dist.id !== state.currentDistrictId) {
       state.currentDistrictId = dist.id;
@@ -839,7 +816,6 @@
       }
     }
 
-    // 2. Drive-Thru Repair Shops
     if (state.repairCooldown > 0) state.repairCooldown -= dt;
     for (const s of world.repairShops) {
       if (state.repairCooldown <= 0 && Math.hypot(px - s.x, py - s.y) < s.radius) {
@@ -854,7 +830,6 @@
       }
     }
 
-    // 3. Golden Hidden Supply Crates
     for (const c of world.collectibles) {
       if (state.save.collectedCrates.includes(c.id)) continue;
       if (Math.hypot(px - c.x, py - c.y) < 42) {
@@ -868,7 +843,6 @@
       }
     }
 
-    // 4. Speed Traps
     for (const t of world.speedTraps) {
       if (state.speedTrapCooldowns[t.id] > 0) {
         state.speedTrapCooldowns[t.id] -= dt;
@@ -889,7 +863,6 @@
       }
     }
 
-    // 5. Smashable Props
     for (let i = 0; i < world.props.length; i++) {
       const pr = world.props[i];
       if (pr.smashed) {
@@ -899,7 +872,7 @@
         pr.vy *= 0.92;
         pr.rot += pr.vrot * dt;
         pr.respawnTimer -= dt;
-        if (pr.respawnTimer <= 0 && Math.hypot(px - pr.homeX, py - pr.homeY) > 650) {
+        if (pr.respawnTimer <= 0 && Math.hypot(px - pr.homeX, py - pr.homeY) > 700) {
           pr.smashed = false;
           pr.x = pr.homeX;
           pr.y = pr.homeY;
@@ -909,7 +882,7 @@
         }
         continue;
       }
-      if (player.z < 18 && Math.abs(px - pr.x) < 30 && Math.abs(py - pr.y) < 30 && Math.hypot(px - pr.x, py - pr.y) < 28) {
+      if (player.z < 18 && Math.abs(px - pr.x) < 32 && Math.abs(py - pr.y) < 32 && Math.hypot(px - pr.x, py - pr.y) < 28) {
         pr.smashed = true;
         pr.respawnTimer = 28;
         pr.vx = player.vx * 1.45 + (Math.random() - 0.5) * 140;
@@ -919,7 +892,11 @@
         addCash(25);
         Audio.playImpact(0.28);
         haptic(14);
-        fx.spawnSparks(pr.x, pr.y, 6, pr.kind === 'hydrant' ? '#7dd3fc' : pr.kind === 'barrel' ? '#f87171' : '#fcd34d');
+        const col =
+          pr.kind === 'hydrant' ? '#7dd3fc' :
+          pr.kind === 'barrel' ? '#f87171' :
+          pr.kind === 'hay' ? '#fde047' : '#fcd34d';
+        fx.spawnSparks(pr.x, pr.y, 6, col);
         if (state.activeMission && state.activeMission.type === 'smash') {
           state.activeMission.count++;
           if (state.activeMission.count >= state.activeMission.targetCount) {
@@ -929,11 +906,10 @@
       }
     }
 
-    // 6. Mission Trigger & Active Mission Updates
     if (state.missionCooldown > 0) state.missionCooldown -= dt;
     if (!state.activeMission && state.missionCooldown <= 0) {
       for (const m of world.missions) {
-        if (Math.hypot(px - m.x, py - m.y) < 58) {
+        if (Math.hypot(px - m.x, py - m.y) < 62) {
           startMission(m);
           break;
         }
@@ -945,7 +921,7 @@
         finishMission(false);
       } else if (m.type === 'race') {
         const cp = m.checkpoints[m.cpIndex];
-        if (cp && Math.hypot(px - cp[0], py - cp[1]) < 92) {
+        if (cp && Math.hypot(px - cp[0], py - cp[1]) < 96) {
           m.cpIndex++;
           Audio.playCheckpoint();
           haptic(25);
@@ -958,15 +934,13 @@
       }
     }
 
-    // Clear GPS waypoint on arrival
-    if (state.waypoint && Math.hypot(px - state.waypoint.x, py - state.waypoint.y) < 95) {
+    if (state.waypoint && Math.hypot(px - state.waypoint.x, py - state.waypoint.y) < 105) {
       state.waypoint = null;
       Audio.playCheckpoint();
-      fx.addPopup(px, py - 24, 'ARRIVED AT WAYPOINT', '#ff2a85', 1.05);
+      fx.addPopup(px, py - 24, 'ARRIVED AT WAYPOINT', '#fb7185', 1.05);
     }
   }
 
-  // ---- Main Simulation & Render Loop ----
   let lastTime = performance.now();
 
   function tick(now) {
@@ -974,9 +948,8 @@
     const dt = Math.min(0.05, (now - lastTime) * 0.001);
     lastTime = now;
 
-    // Day/Sunset/Night clock
     if (state.save.settings.timeMode === 'cycle') {
-      state.timeOfDay = (state.timeOfDay + dt / 210) % 1; // Full scenic cycle every 3.5 mins
+      state.timeOfDay = (state.timeOfDay + dt / 210) % 1;
     } else if (state.save.settings.timeMode === 'day') {
       state.timeOfDay = 0.2;
     } else if (state.save.settings.timeMode === 'sunset') {
@@ -986,7 +959,6 @@
     }
 
     if (state.mode === 'playing') {
-      // Combine touch + keyboard inputs
       const kbSteer = (keys['ArrowRight'] || keys['KeyD'] ? 1 : 0) - (keys['ArrowLeft'] || keys['KeyA'] ? 1 : 0);
       const kbGas = keys['ArrowUp'] || keys['KeyW'] ? 1 : 0;
       const kbBrake = keys['ArrowDown'] || keys['KeyS'] ? 1 : 0;
@@ -997,7 +969,7 @@
       input.steer = Ent.clamp((isJoy ? touchState.joySteer : touchState.steer) + kbSteer, -1, 1);
       input.gas = Math.max(touchState.gasPointers.size > 0 ? 1 : 0, kbGas);
       input.brake = Math.max(touchState.brakePointers.size > 0 ? 1 : 0, kbBrake);
-      input.drift = touchState.driftPointers.size > 0 || kbDrift;
+      input.drift = kbDrift;
       input.nitro = touchState.nitroPointers.size > 0 || kbNitro;
 
       player.update(dt, input, world, fx, playerCallbacks);
@@ -1005,7 +977,6 @@
       updateWorldInteractions(dt);
       fx.update(dt);
 
-      // Police Heat Cooldown & Busted Check
       if (state.heat > 0) {
         if (nearestCopDist > 780) {
           state.cooldownTimer += dt;
@@ -1038,7 +1009,6 @@
         }
       }
 
-      // Continuous procedural Web Audio update
       const sirenVol = player.sirenOn
         ? 0.85
         : state.heat > 0 && nearestCopDist < 1200
@@ -1056,7 +1026,6 @@
         sirenVolume: sirenVol
       });
 
-      // Periodic auto-save
       if (state.saveDirtyTimer > 0) {
         state.saveDirtyTimer -= dt;
         if (state.saveDirtyTimer <= 0) Cars.saveGame(state.save);
@@ -1064,7 +1033,6 @@
 
       updateHUD(dt);
     } else if (state.mode === 'title') {
-      // Keep traffic cruising smoothly during the live animated title screen!
       traffic.update(dt, { x: renderer.camX, y: renderer.camY, vx: 0, vy: 0, z: 99, radius: 1, speed: 0 }, 0, true, fx, playerCallbacks);
       fx.update(dt);
     }
@@ -1087,7 +1055,6 @@
     el.nitroText.textContent = nitroPct + '%';
     el.btnNitro.classList.toggle('ready', nitroPct > 20);
 
-    // Drift combo badge
     if (player.driftPoints >= 60) {
       el.driftBadge.classList.remove('hidden');
       el.driftScore.textContent = Math.round(player.driftPoints).toLocaleString();
@@ -1096,7 +1063,6 @@
       el.driftBadge.classList.add('hidden');
     }
 
-    // Police Heat UI
     if (state.heat > 0) {
       el.heatWrap.classList.remove('hidden');
       el.heatStars.textContent = '★'.repeat(state.heat) + '☆'.repeat(5 - state.heat);
@@ -1118,7 +1084,6 @@
       el.heatWrap.classList.add('hidden');
     }
 
-    // Active Mission HUD
     if (state.activeMission) {
       const m = state.activeMission;
       el.missionHud.classList.remove('hidden');
@@ -1136,7 +1101,6 @@
       el.missionHud.classList.add('hidden');
     }
 
-    // Banner Toast Timer
     if (state.bannerTimer > 0) {
       state.bannerTimer -= dt;
       if (state.bannerTimer <= 0) {
@@ -1147,13 +1111,11 @@
 
   window.addEventListener('resize', () => renderer.resize());
 
-  // Initialize UI & start loop
   applyControlVisibility();
   updateTimeButtonLabel();
   el.hudCash.textContent = state.save.cash.toLocaleString();
   el.hudCrates.textContent = `${state.save.collectedCrates.length}/${world.collectibles.length}`;
   requestAnimationFrame(tick);
 
-  // Expose debug handle for quick verification if needed
   window.__overdrive = { state, setMode };
 })();
