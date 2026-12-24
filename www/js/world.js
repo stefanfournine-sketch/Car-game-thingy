@@ -174,16 +174,16 @@
     addRoad(3100, 8800, 960, 8800, 144, 'pier', false);
 
     // 3. CLOVERDALE RURAL FARMLANDS (North-West — country lanes & packed dirt rally tracks!)
-    // Paved country highway looping coast -> rural -> mountains
+    // Paved country highway looping coast -> rural -> south approach to Raceway (cleanly clear of the track!)
     addPolylineRoad([
       [3100, 2600],
       [3850, 1850],
-      [5400, 1650],
-      [6900, 2100],
-      [7500, 4150],
-      [7500, 5800]
+      [5400, 1650]
     ], 158, 'highway', false, true);
     addRoad(5400, 1650, 5400, 5800, 150, 'avenue', true);
+    addRoad(5400, 4650, 7500, 4650, 158, 'highway', true);
+    addRoad(7500, 4650, 7500, 5800, 158, 'avenue', true);
+    addRoad(7500, 4650, 7850, 4050, 158, 'avenue', true);
     // Cloverdale Winding Gravel/Dirt Rally Stages (built for the Gravel RS WRC!)
     addPolylineRoad([
       [3100, 4400],
@@ -568,7 +568,8 @@
           [3100, 2600],
           [3850, 1850],
           [5400, 1650],
-          [6900, 2100]
+          [5400, 3400],
+          [5400, 4650]
         ]
       },
       {

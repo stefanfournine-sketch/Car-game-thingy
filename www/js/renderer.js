@@ -84,9 +84,12 @@
         c.fillRect(p.x * scale, p.y * scale, p.w * scale, p.h * scale);
       }
 
-      // Roads
+      // Roads (dirt underneath paved & track)
       c.lineCap = 'round';
-      for (const r of w.roads) {
+      c.lineJoin = 'round';
+      const roadOrder = (t) => (t === 'dirt' ? 0 : t === 'track' ? 2 : 1);
+      const sortedRoads = w.roads.slice().sort((a, b) => roadOrder(a.type) - roadOrder(b.type));
+      for (const r of sortedRoads) {
         c.strokeStyle =
           r.type === 'dirt' ? '#d98a4e' :
           r.type === 'pier' ? '#b07b4f' :
@@ -294,6 +297,14 @@
       // Cloverdale Rural Farmlands (North-West)
       ctx.fillStyle = '#4c773a';
       ctx.fillRect(1500, 760, 5350, 4850);
+      // Soft gradient blend between Cloverdale (#4c773a) and Pinewood (#2d5a3e) so there is zero hard vertical seam!
+      if (maxX > 6500 && minX < 7200 && minY < 5700) {
+        const g1 = ctx.createLinearGradient(6580, 0, 7120, 0);
+        g1.addColorStop(0, '#4c773a');
+        g1.addColorStop(1, '#2d5a3e');
+        ctx.fillStyle = g1;
+        ctx.fillRect(6580, 760, 540, 4850);
+      }
       // Sunset Coast Grassy Strip (West)
       ctx.fillStyle = '#3b6e4c';
       ctx.fillRect(1800, 5400, 3250, 10800);
@@ -303,24 +314,38 @@
       // Redrock Canyon Desert (East)
       ctx.fillStyle = '#b45a30';
       ctx.fillRect(11950, 4800, 5200, 7250);
+      // Soft blend between Pinewood Hills (#2d5a3e) and Redrock Canyon (#b45a30)
+      if (maxX > 11900 && minY < 5300 && maxY > 4500) {
+        const g2 = ctx.createLinearGradient(0, 4580, 0, 5120);
+        g2.addColorStop(0, '#2d5a3e');
+        g2.addColorStop(1, '#b45a30');
+        ctx.fillStyle = g2;
+        ctx.fillRect(11950, 4580, 5200, 540);
+      }
       // Harbor Industrial Concrete (South)
       ctx.fillStyle = '#475569';
       ctx.fillRect(4600, 12000, 7350, 4750);
       // Oakridge Valley Rural Farmlands (South-East)
       ctx.fillStyle = '#4f7a3c';
       ctx.fillRect(11850, 11950, 5300, 4800);
+      // Soft blend between Redrock Canyon (#b45a30) and Oakridge Valley (#4f7a3c)
+      if (maxX > 11800 && minY < 12300 && maxY > 11650) {
+        const g3 = ctx.createLinearGradient(0, 11700, 0, 12220);
+        g3.addColorStop(0, '#b45a30');
+        g3.addColorStop(1, '#4f7a3c');
+        ctx.fillStyle = g3;
+        ctx.fillRect(11850, 11700, 5300, 520);
+      }
 
       // Rural Patchwork Farm Fields with Plowed Furrows & Wooden Fences!
       for (const f of w.farmFields) {
         if (f.x + f.w < minX || f.x > maxX || f.y + f.h < minY || f.y > maxY) continue;
         ctx.fillStyle = f.color;
         ctx.fillRect(f.x, f.y, f.w, f.h);
-        // Crop furrow lines
         ctx.fillStyle = f.stripe;
         for (let sy = f.y + 16; sy < f.y + f.h - 10; sy += 28) {
           ctx.fillRect(f.x + 8, sy, f.w - 16, 10);
         }
-        // Rustic wooden perimeter fence
         ctx.strokeStyle = '#78350f';
         ctx.lineWidth = 4;
         ctx.strokeRect(f.x + 2, f.y + 2, f.w - 4, f.h - 4);
@@ -360,7 +385,6 @@
         ctx.lineWidth = 10;
         ctx.stroke();
 
-        // Beach umbrellas
         const umbrellaColors = ['#ff4d6d', '#00d4ff', '#ffd166', '#a855f7'];
         for (let y = 4400; y < 14200; y += 340) {
           if (y < minY - 40 || y > maxY + 40 || Math.abs(y - 8800) < 180) continue;
@@ -433,7 +457,6 @@
           ctx.arc(8550, 8800, 220, 0, Math.PI * 2);
           ctx.stroke();
         } else if (p.type === 'park') {
-          // Lush Downtown City Park with Paved Walking Cross-Paths!
           ctx.fillStyle = '#2d6a4f';
           ctx.fillRect(p.x, p.y, p.w, p.h);
           ctx.strokeStyle = '#94a3b8';
@@ -451,24 +474,42 @@
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      // Pass 1: Sidewalks, Shoulders & Raceway Curbs
+      const inView = (r) => {
+        const pad = r.width + 40;
+        return !(Math.max(r.x1, r.x2) + pad < minX || Math.min(r.x1, r.x2) - pad > maxX ||
+                 Math.max(r.y1, r.y2) + pad < minY || Math.min(r.y1, r.y2) - pad > maxY);
+      };
+
+      // LAYER 1: DIRT ROADS FIRST (strictly underneath paved roads & raceway so dirt caps NEVER paste over tarmac!)
       for (let i = 0; i < w.roads.length; i++) {
         const r = w.roads[i];
-        const pad = r.width;
-        if (Math.max(r.x1, r.x2) + pad < minX || Math.min(r.x1, r.x2) - pad > maxX ||
-            Math.max(r.y1, r.y2) + pad < minY || Math.min(r.y1, r.y2) - pad > maxY) continue;
+        if (r.type !== 'dirt' || !inView(r)) continue;
+        ctx.strokeStyle = '#8b4513';
+        ctx.lineWidth = r.width + 20;
+        ctx.beginPath();
+        ctx.moveTo(r.x1, r.y1);
+        ctx.lineTo(r.x2, r.y2);
+        ctx.stroke();
+      }
+      for (let i = 0; i < w.roads.length; i++) {
+        const r = w.roads[i];
+        if (r.type !== 'dirt' || !inView(r)) continue;
+        ctx.strokeStyle = '#c2713c';
+        ctx.lineWidth = r.width;
+        ctx.beginPath();
+        ctx.moveTo(r.x1, r.y1);
+        ctx.lineTo(r.x2, r.y2);
+        ctx.stroke();
+      }
 
+      // LAYER 2: PAVED ROADS & PIER (Sidewalks/Shoulders -> Asphalt -> Dashed Centerlines)
+      for (let i = 0; i < w.roads.length; i++) {
+        const r = w.roads[i];
+        if (r.type === 'dirt' || r.type === 'track' || !inView(r)) continue;
         if (r.type === 'pier') {
           ctx.strokeStyle = '#6b4226';
           ctx.lineWidth = r.width + 14;
-        } else if (r.type === 'dirt') {
-          ctx.strokeStyle = '#8b4513';
-          ctx.lineWidth = r.width + 20;
-        } else if (r.type === 'track') {
-          ctx.strokeStyle = '#dc2626';
-          ctx.lineWidth = r.width + 22;
         } else if (r.type === 'boulevard' || r.type === 'avenue') {
-          // Crisp light concrete city sidewalks!
           ctx.strokeStyle = '#64748b';
           ctx.lineWidth = r.width + 36;
         } else {
@@ -479,31 +520,12 @@
         ctx.moveTo(r.x1, r.y1);
         ctx.lineTo(r.x2, r.y2);
         ctx.stroke();
-
-        if (r.type === 'track') {
-          ctx.strokeStyle = '#f8fafc';
-          ctx.lineWidth = r.width + 22;
-          ctx.setLineDash([28, 28]);
-          ctx.beginPath();
-          ctx.moveTo(r.x1, r.y1);
-          ctx.lineTo(r.x2, r.y2);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
       }
 
-      // Pass 2: Road Surface
       for (let i = 0; i < w.roads.length; i++) {
         const r = w.roads[i];
-        const pad = r.width;
-        if (Math.max(r.x1, r.x2) + pad < minX || Math.min(r.x1, r.x2) - pad > maxX ||
-            Math.max(r.y1, r.y2) + pad < minY || Math.min(r.y1, r.y2) - pad > maxY) continue;
-
-        if (r.type === 'pier') ctx.strokeStyle = '#a47148';
-        else if (r.type === 'dirt') ctx.strokeStyle = '#c2713c';
-        else if (r.type === 'track') ctx.strokeStyle = '#1e2530';
-        else ctx.strokeStyle = '#1f2937';
-
+        if (r.type === 'dirt' || r.type === 'track' || !inView(r)) continue;
+        ctx.strokeStyle = r.type === 'pier' ? '#a47148' : '#1f2937';
         ctx.lineWidth = r.width;
         ctx.beginPath();
         ctx.moveTo(r.x1, r.y1);
@@ -523,15 +545,10 @@
         }
       }
 
-      // Pass 3: Lane Markings
       for (let i = 0; i < w.roads.length; i++) {
         const r = w.roads[i];
-        if (!r.markings) continue;
-        const pad = r.width;
-        if (Math.max(r.x1, r.x2) + pad < minX || Math.min(r.x1, r.x2) - pad > maxX ||
-            Math.max(r.y1, r.y2) + pad < minY || Math.min(r.y1, r.y2) - pad > maxY) continue;
-
-        ctx.strokeStyle = r.type === 'track' ? 'rgba(255,255,255,0.28)' : 'rgba(250, 204, 21, 0.72)';
+        if (r.type === 'dirt' || r.type === 'track' || !r.markings || !inView(r)) continue;
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
         ctx.lineWidth = 4;
         ctx.setLineDash([28, 28]);
         ctx.beginPath();
@@ -540,6 +557,46 @@
         ctx.stroke();
       }
       ctx.setLineDash([]);
+
+      // LAYER 3: GRAND APEX RACEWAY (drawn ON TOP as one seamless continuous closed circuit — zero corner artifacts or dirt overlaps!)
+      if (maxX > 6900 && minX < 14200 && maxY > 1500 && minY < 4300) {
+        const pts = w.racewayPts;
+        const traceTrack = () => {
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0], pts[0][1]);
+          for (let k = 1; k < pts.length; k++) {
+            ctx.lineTo(pts[k][0], pts[k][1]);
+          }
+          ctx.closePath();
+        };
+
+        // Red & white alternating apex curbs
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 222;
+        traceTrack();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 222;
+        ctx.setLineDash([32, 32]);
+        traceTrack();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Dark racing tarmac
+        ctx.strokeStyle = '#1e2530';
+        ctx.lineWidth = 200;
+        traceTrack();
+        ctx.stroke();
+
+        // Crisp subtle racing centerline
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([30, 30]);
+        traceTrack();
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       // Checkered Start/Finish Line on Grand Apex Raceway
       if (minX < 10700 && maxX > 10300 && minY < 4200 && maxY > 3900) {
