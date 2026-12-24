@@ -536,13 +536,15 @@
       </div>
 
       ${owned ? `
-        <div>
-          <div class="swatch-section-title">PAINT FINISH (FREE)</div>
-          <div class="swatches" id="paintSwatches"></div>
-        </div>
-        <div>
-          <div class="swatch-section-title">UNDERGLOW</div>
-          <div class="swatches" id="glowSwatches"></div>
+        <div class="custom-swatches-row">
+          <div>
+            <div class="swatch-section-title">PAINT FINISH (FREE)</div>
+            <div class="swatches" id="paintSwatches"></div>
+          </div>
+          <div>
+            <div class="swatch-section-title">UNDERGLOW</div>
+            <div class="swatches" id="glowSwatches"></div>
+          </div>
         </div>
         <div>
           <div class="swatch-section-title">PERFORMANCE UPGRADES</div>
@@ -1110,6 +1112,10 @@
   }
 
   window.addEventListener('resize', () => renderer.resize());
+  window.addEventListener('pagehide', () => Cars.saveGame(state.save));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) Cars.saveGame(state.save);
+  });
 
   applyControlVisibility();
   updateTimeButtonLabel();

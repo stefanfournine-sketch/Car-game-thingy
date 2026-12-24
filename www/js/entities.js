@@ -274,11 +274,11 @@
       const steerInput = clamp(input.steer, -1, 1);
       const wantNitro = !!input.nitro && this.nitro > 2 && this.z <= 60;
 
-      // Progressive Steering Ramp (~0.95s from 0 to full lock, faster self-centering on release!)
+      // Progressive Steering Ramp (~0.3s from 0 to full lock, crisp self-centering on release!)
       if (Math.abs(steerInput) > 0.04) {
         const diff = steerInput - this.steerRamp;
         const crossingZero = (this.steerRamp !== 0 && Math.sign(steerInput) !== Math.sign(this.steerRamp));
-        const rate = crossingZero ? 2.6 : 1.05; // ~0.95s to reach full steering lock
+        const rate = crossingZero ? 6.5 : 3.33; // ~0.3s to reach full steering lock
         const step = rate * dt;
         if (Math.abs(diff) <= step) {
           this.steerRamp = steerInput;
@@ -286,7 +286,7 @@
           this.steerRamp += Math.sign(diff) * step;
         }
       } else {
-        const centerStep = 3.8 * dt;
+        const centerStep = 6.0 * dt;
         if (Math.abs(this.steerRamp) <= centerStep) {
           this.steerRamp = 0;
         } else {
@@ -294,9 +294,9 @@
         }
       }
 
-      // Smooth nonlinear curve: tiny taps = fine lane tweaks, full hold (~1s) = tight turn!
+      // Smooth curve: quick taps = gentle lane tweaks, 0.3s hold = full lock!
       const absRamp = Math.abs(this.steerRamp);
-      const curvedSteer = Math.sign(this.steerRamp) * (0.26 * absRamp + 0.74 * absRamp * absRamp);
+      const curvedSteer = Math.sign(this.steerRamp) * (0.35 * absRamp + 0.65 * absRamp * absRamp);
       this.steerVisual = this.steerRamp;
 
       // Brake-to-Drift: pressing Brake at speed while turning initiates a smooth controllable drift!
@@ -688,6 +688,8 @@
           isVan,
           stunTimer: 0,
           nearMissed: false,
+          nearMissPending: false,
+          collidedWithPlayer: false,
           radius: 17
         });
         return;
@@ -782,14 +784,29 @@
           c.y += c.vy * dt;
         }
 
-        if (!c.nearMissed && player.z < 12 && player.speed > 260 && distToPlayer < 64 && distToPlayer > c.radius + player.radius + 4) {
-          c.nearMissed = true;
-          callbacks.onNearMiss(c.x, c.y);
-        } else if (distToPlayer > 140) {
+        // Verified Near-Miss: arm when passing closely at speed, cancel on any collision/graze, award ONLY after safely clearing!
+        const touchDist = c.radius + player.radius + 3;
+        if (player.z < 12 && distToPlayer <= touchDist) {
+          c.collidedWithPlayer = true;
+          c.nearMissPending = false;
+        } else if (!c.collidedWithPlayer && !c.nearMissed && player.z < 12) {
+          if (player.speed > 260 && distToPlayer < 68 && distToPlayer > touchDist + 4) {
+            c.nearMissPending = true;
+          } else if (c.nearMissPending && distToPlayer > 78 && player.speed > 180) {
+            c.nearMissed = true;
+            c.nearMissPending = false;
+            callbacks.onNearMiss(c.x, c.y);
+          }
+        }
+        if (distToPlayer > 190) {
           c.nearMissed = false;
+          c.nearMissPending = false;
+          c.collidedWithPlayer = false;
         }
 
         if (player.z < 24 && distToPlayer < c.radius + player.radius) {
+          c.collidedWithPlayer = true;
+          c.nearMissPending = false;
           const nx = (player.x - c.x) / (distToPlayer || 1);
           const ny = (player.y - c.y) / (distToPlayer || 1);
           const overlap = c.radius + player.radius - distToPlayer;
