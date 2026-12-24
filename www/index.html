@@ -10,23 +10,23 @@
 <body>
   <canvas id="gameCanvas"></canvas>
 
-  <!-- Title Screen Overlay (floats over live animated city flyover!) -->
+  <!-- Title Screen Overlay -->
   <div id="titleOverlay" class="overlay visible">
     <div class="title-card">
-      <div class="title-badge">OPEN WORLD SANDBOX</div>
+      <div class="title-badge">OPEN WORLD v1.1</div>
       <h1 class="title-logo">OVERDRIVE <span>BAY</span></h1>
-      <p class="title-sub">5 Seamless Districts • 2.5D Neon City • Stunt Park • Police Chases • 6 Unlockable Cars</p>
+      <p class="title-sub">3x Expanded Island • Metro City &amp; Rural Farmlands • 7 Cars incl. Rally WRC</p>
       <div class="title-actions">
-        <button id="btnPlay" class="btn-primary pulse">TAP TO DRIVE</button>
+        <button id="btnPlay" class="btn-primary">PLAY</button>
         <button id="btnTitleGarage" class="btn-secondary">GARAGE</button>
       </div>
-      <div class="title-hint">Landscape touch controls • Tap minimap anytime to Fast Travel or set GPS</div>
+      <div class="title-hint">Press Brake while turning at speed to drift • Tap minimap for Full Map &amp; Fast Travel</div>
     </div>
   </div>
 
   <!-- Live Driving HUD -->
   <div id="hud" class="hud hidden">
-    <!-- Top Left: Minimap + Economy/Heat -->
+    <!-- Top Left: Minimap + Cash/District -->
     <div class="hud-top-left">
       <button id="minimapBtn" class="minimap-wrap" aria-label="Open Full World Map">
         <canvas id="minimapCanvas" width="128" height="128"></canvas>
@@ -37,10 +37,10 @@
           <span class="pill-icon">$</span>
           <span id="hudCash">1,200</span>
         </div>
-        <div class="stat-pill district-pill" id="hudDistrict">NEON DOWNTOWN</div>
+        <div class="stat-pill district-pill" id="hudDistrict">METRO DOWNTOWN</div>
         <div class="stat-pill crates-pill">
           <span>★</span>
-          <span id="hudCrates">0/18</span>
+          <span id="hudCrates">0/24</span>
         </div>
         <div id="heatWrap" class="heat-wrap hidden">
           <div id="heatStars" class="heat-stars">★</div>
@@ -56,11 +56,11 @@
     <div class="hud-top-center">
       <div id="missionHud" class="mission-hud hidden">
         <div class="mission-hud-top">
-          <span id="missionTitle" class="mission-title">NEON STREET SPRINT</span>
+          <span id="missionTitle" class="mission-title">METRO SKYLINE SPRINT</span>
           <span id="missionTimer" class="mission-timer">45.0s</span>
           <button id="btnCancelMission" class="mission-cancel" title="Cancel Mission">✕</button>
         </div>
-        <div id="missionProgress" class="mission-progress">CHECKPOINT 1 / 8</div>
+        <div id="missionProgress" class="mission-progress">CHECKPOINT 1 / 9</div>
       </div>
 
       <div id="driftBadge" class="drift-badge hidden">
@@ -70,15 +70,15 @@
       </div>
 
       <div id="bannerToast" class="banner-toast hidden">
-        <div id="bannerTitle" class="banner-title">NEON DOWNTOWN</div>
-        <div id="bannerSub" class="banner-sub">High-Rise Financial Core</div>
+        <div id="bannerTitle" class="banner-title">METRO DOWNTOWN</div>
+        <div id="bannerSub" class="banner-sub">High-Rise City Core</div>
       </div>
     </div>
 
-    <!-- Top Right: Quick Utility Buttons -->
+    <!-- Top Right: Clean Minimal Utility Buttons -->
     <div class="hud-top-right">
       <button id="btnHudGarage" class="icon-btn" title="Garage">🚗<span>GARAGE</span></button>
-      <button id="btnTimeCycle" class="icon-btn" title="Time of Day"><span id="timeIcon">☀️</span><span id="timeLabel">AUTO</span></button>
+      <button id="btnTimeCycle" class="icon-btn" title="Time of Day"><span id="timeIcon">⏱️</span><span id="timeLabel">CYCLE</span></button>
       <button id="btnHorn" class="icon-btn" title="Horn / Siren">📣<span>HORN</span></button>
       <button id="btnPause" class="icon-btn" title="Menu">⚙️<span>MENU</span></button>
     </div>
@@ -101,7 +101,7 @@
       </div>
     </div>
 
-    <!-- Bottom Left: Multi-touch Steering Controls -->
+    <!-- Bottom Left: Simple Minimal Steering Controls -->
     <div id="steerButtonsWrap" class="controls-left">
       <div id="steerPad" class="steer-pad">
         <div id="btnLeft" class="ctrl-btn steer-btn">◀</div>
@@ -115,14 +115,13 @@
       </div>
     </div>
 
-    <!-- Bottom Right: Pedals, Drift & Nitro -->
+    <!-- Bottom Right: Simple Minimal Pedals (Brake + Gas + Nitro — Brake while turning initiates Drift!) -->
     <div class="controls-right">
       <div class="right-top-row">
-        <div id="btnDrift" class="ctrl-btn action-btn drift-btn">DRIFT</div>
-        <div id="btnNitro" class="ctrl-btn action-btn nitro-btn">NITRO</div>
+        <div id="btnNitro" class="ctrl-btn nitro-btn">NITRO</div>
       </div>
       <div class="right-bottom-row">
-        <div id="btnBrake" class="ctrl-btn pedal-btn brake-btn">REV</div>
+        <div id="btnBrake" class="ctrl-btn pedal-btn">BRAKE</div>
         <div id="btnGas" class="ctrl-btn pedal-btn gas-btn">GAS</div>
       </div>
     </div>
@@ -160,15 +159,15 @@
       </div>
       <div class="map-body">
         <div class="map-canvas-wrap">
-          <canvas id="fullMapCanvas" width="380" height="380"></canvas>
+          <canvas id="fullMapCanvas" width="420" height="420"></canvas>
         </div>
         <div class="map-sidebar">
           <div class="map-legend">
-            <div><span class="dot cyan"></span> Street Race</div>
+            <div><span class="dot cyan"></span> Race / Rally</div>
             <div><span class="dot pink"></span> Drift Event</div>
             <div><span class="dot orange"></span> Smash Event</div>
             <div><span class="dot green"></span> Repair &amp; Nitro</div>
-            <div><span class="dot gold"></span> Hidden Crate ($1.5k)</div>
+            <div><span class="dot gold"></span> Crate ($1.5k)</div>
           </div>
           <div class="map-section-title">FAST TRAVEL</div>
           <div id="fastTravelList" class="fast-travel-list"></div>
@@ -184,7 +183,7 @@
       <div class="modal-header">
         <div>
           <h2>MENU &amp; SETTINGS</h2>
-          <div class="modal-sub">Tune controls, toggle police &amp; view island records</div>
+          <div class="modal-sub">Controls, police toggle &amp; island records</div>
         </div>
         <button id="btnResume" class="btn-close">RESUME ✕</button>
       </div>

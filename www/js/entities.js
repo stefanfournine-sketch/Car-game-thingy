@@ -1,4 +1,4 @@
-// Overdrive Bay — Car Physics, Traffic AI, Police AI, Particles & Skidmarks
+// Overdrive Bay — Progressive Steering Physics, Brake-to-Drift, Rally Dirt Speed & AI
 (function () {
   function clamp(v, min, max) {
     return v < min ? min : v > max ? max : v;
@@ -26,7 +26,6 @@
         penetration: r - dist
       };
     }
-    // Center is inside rect — push out nearest edge
     const left = cx - rx;
     const right = rx + rw - cx;
     const top = cy - ry;
@@ -44,7 +43,7 @@
       this.skids = [];
       this.popups = [];
       this.maxParticles = 320;
-      this.maxSkids = 520;
+      this.maxSkids = 560;
     }
 
     addParticle(p) {
@@ -164,6 +163,7 @@
       this.vx = 0;
       this.vy = 0;
       this.angle = angle;
+      this.steerRamp = 0;     // Progressive steering smoothly builds over ~1 second
       this.steerVisual = 0;
       this.z = 0;
       this.vz = 0;
@@ -218,6 +218,8 @@
       this.z = 0;
       this.vz = 0;
       this.angle = angle;
+      this.steerRamp = 0;
+      this.steerVisual = 0;
       this.prevRearL = null;
       this.prevRearR = null;
       this.lastSafeX = x;
@@ -255,7 +257,6 @@
       const surface = world.getSurface(this.x, this.y);
       this.surface = surface;
 
-      // Save safe ground location when on solid land
       if (this.z <= 0.1 && surface !== 'water') {
         this.lastSafeX = this.x;
         this.lastSafeY = this.y;
@@ -271,41 +272,73 @@
       const throttle = clamp(input.gas, 0, 1);
       const brakeInput = clamp(input.brake, 0, 1);
       const steerInput = clamp(input.steer, -1, 1);
-      const handbrake = !!input.drift;
       const wantNitro = !!input.nitro && this.nitro > 2 && this.z <= 60;
 
-      this.steerVisual += (steerInput - this.steerVisual) * Math.min(1, dt * 14);
-      this.braking = brakeInput > 0.1 && forwardSpeed > 30;
+      // Progressive Steering Ramp (~0.95s from 0 to full lock, faster self-centering on release!)
+      if (Math.abs(steerInput) > 0.04) {
+        const diff = steerInput - this.steerRamp;
+        const crossingZero = (this.steerRamp !== 0 && Math.sign(steerInput) !== Math.sign(this.steerRamp));
+        const rate = crossingZero ? 2.6 : 1.05; // ~0.95s to reach full steering lock
+        const step = rate * dt;
+        if (Math.abs(diff) <= step) {
+          this.steerRamp = steerInput;
+        } else {
+          this.steerRamp += Math.sign(diff) * step;
+        }
+      } else {
+        const centerStep = 3.8 * dt;
+        if (Math.abs(this.steerRamp) <= centerStep) {
+          this.steerRamp = 0;
+        } else {
+          this.steerRamp -= Math.sign(this.steerRamp) * centerStep;
+        }
+      }
+
+      // Smooth nonlinear curve: tiny taps = fine lane tweaks, full hold (~1s) = tight turn!
+      const absRamp = Math.abs(this.steerRamp);
+      const curvedSteer = Math.sign(this.steerRamp) * (0.26 * absRamp + 0.74 * absRamp * absRamp);
+      this.steerVisual = this.steerRamp;
+
+      // Brake-to-Drift: pressing Brake at speed while turning initiates a smooth controllable drift!
+      const isTurning = Math.abs(steerInput) > 0.1 || absRamp > 0.14;
+      const brakeDrift = brakeInput > 0.1 && isTurning && (forwardSpeed > 135 || (Math.abs(lateralSpeed) > 55 && forwardSpeed > 95));
+      const handbrake = brakeDrift || !!input.drift;
+
+      this.braking = brakeInput > 0.1 && forwardSpeed > 25;
       this.nitroActive = wantNitro;
 
-      // Surface performance modifiers
+      // Surface performance modifiers (Rally car actually gets FASTER & grippier on dirt!)
       let surfaceSpeedMult = 1.0;
+      let surfaceAccelMult = 1.0;
       let surfaceGripMult = 1.0;
       if (surface === 'dirt' || surface === 'sand') {
         surfaceSpeedMult = s.offroadFactor;
-        surfaceGripMult = 0.62 + (s.offroadFactor - 0.65) * 0.5;
+        surfaceAccelMult = s.offroadFactor >= 1.0 ? 1.12 : Math.max(0.68, s.offroadFactor + 0.12);
+        surfaceGripMult = s.offroadGrip !== undefined ? s.offroadGrip : (0.62 + (s.offroadFactor - 0.6) * 0.5);
       } else if (surface === 'grass') {
-        surfaceSpeedMult = Math.min(0.96, s.offroadFactor + 0.12);
-        surfaceGripMult = 0.78;
+        surfaceSpeedMult = s.offroadFactor >= 1.0 ? 1.0 : Math.min(0.86, s.offroadFactor + 0.14);
+        surfaceAccelMult = s.offroadFactor >= 1.0 ? 1.04 : 0.82;
+        surfaceGripMult = s.offroadFactor >= 1.0 ? 0.95 : 0.72;
       }
 
-      // Apply forward/reverse forces (reduced air control when airborne)
       const airborne = this.z > 2;
       if (!airborne) {
         const maxSpd = s.maxSpeed * surfaceSpeedMult * (wantNitro ? 1.34 : 1.0);
         if (throttle > 0) {
-          forwardSpeed += s.accel * throttle * dt;
+          forwardSpeed += s.accel * surfaceAccelMult * throttle * dt;
         }
         if (wantNitro) {
           forwardSpeed += s.nitroPower * dt;
-          this.nitro = Math.max(0, this.nitro - 28 * dt);
+          this.nitro = Math.max(0, this.nitro - 26 * dt);
         } else {
-          // Passive slow nitro regen
-          this.nitro = Math.min(s.nitroCapacity, this.nitro + 3.8 * dt);
+          this.nitro = Math.min(s.nitroCapacity, this.nitro + 4.0 * dt);
         }
 
         if (brakeInput > 0) {
-          if (forwardSpeed > 25) {
+          if (brakeDrift) {
+            // Gentle drift-entry speed scrub so you hold momentum through corners instead of stopping!
+            forwardSpeed -= 95 * brakeInput * dt;
+          } else if (forwardSpeed > 25) {
             forwardSpeed -= s.brake * brakeInput * dt;
             if (forwardSpeed < 0) forwardSpeed = 0;
           } else {
@@ -313,23 +346,23 @@
           }
         }
 
-        if (handbrake && forwardSpeed > 110) {
-          forwardSpeed -= 125 * dt;
+        if (input.drift && !brakeDrift && forwardSpeed > 110) {
+          forwardSpeed -= 110 * dt;
         }
 
         // Aerodynamic drag & rolling resistance
-        const drag = throttle > 0 || wantNitro ? 0.52 : 1.18;
+        const drag = throttle > 0 || wantNitro ? 0.5 : brakeDrift ? 0.45 : 1.12;
         forwardSpeed -= forwardSpeed * drag * dt;
         forwardSpeed = clamp(forwardSpeed, -s.maxSpeed * 0.36, maxSpd);
 
-        // Steering
+        // Steering using progressive curvedSteer
         const absF = Math.abs(forwardSpeed);
         if (absF > 8) {
-          const speedFactor = clamp(absF / 150, 0.25, 1.0);
-          const highSpeedStabilizer = 1 - clamp((absF - 450) / 1400, 0, 0.28);
+          const speedFactor = clamp(absF / 155, 0.28, 1.0);
+          const highSpeedStabilizer = 1 - clamp((absF - 460) / 1450, 0, 0.26);
           const dir = forwardSpeed >= -5 ? 1 : -1;
-          const driftTurnBoost = handbrake ? 1.24 : 1.0;
-          this.angle += steerInput * s.turnRate * speedFactor * highSpeedStabilizer * driftTurnBoost * dir * dt;
+          const driftTurnBoost = handbrake ? 1.32 : 1.0;
+          this.angle += curvedSteer * s.turnRate * speedFactor * highSpeedStabilizer * driftTurnBoost * dir * dt;
         }
 
         // Lateral grip & drift slide
@@ -338,13 +371,13 @@
         const effGrip = baseGrip * surfaceGripMult;
         lateralSpeed *= Math.exp(-effGrip * dt);
 
-        // Kick out the tail gently when handbrake + steering so drifting feels effortless!
-        if (handbrake && Math.abs(steerInput) > 0.15 && forwardSpeed > 150) {
-          lateralSpeed -= steerInput * 195 * dt;
+        // Responsive rear tail kick when brake-drifting into a turn!
+        const driftDir = Math.sign(steerInput || this.steerRamp);
+        if (handbrake && driftDir !== 0 && forwardSpeed > 110) {
+          lateralSpeed -= driftDir * (190 + Math.abs(curvedSteer) * 90) * dt;
         }
       } else {
-        // Gentle air steer
-        this.angle += steerInput * 0.75 * dt;
+        this.angle += curvedSteer * 0.7 * dt;
       }
 
       // Reconstruct world velocity
@@ -370,7 +403,6 @@
           if (meters >= 12) {
             callbacks.onJumpLand(meters, this.jumpRampId, this.jumpRampName);
           }
-          // Landing dust ring
           for (let i = 0; i < 10; i++) {
             const a = (Math.PI * 2 * i) / 10;
             fx.addParticle({
@@ -394,7 +426,7 @@
           const r = world.ramps[i];
           const dx = this.x - r.x;
           const dy = this.y - r.y;
-          if (Math.abs(dx) > 120 || Math.abs(dy) > 120) continue;
+          if (Math.abs(dx) > 130 || Math.abs(dy) > 130) continue;
           const rc = Math.cos(-r.angle);
           const rs = Math.sin(-r.angle);
           const lx = dx * rc - dy * rs;
@@ -419,7 +451,6 @@
       // World boundary & water check
       const afterSurface = world.getSurface(this.x, this.y);
       if (afterSurface === 'water' && this.z < 12) {
-        // Splash and nudge smoothly back onto shore so player never gets stuck!
         for (let i = 0; i < 8; i++) {
           fx.addParticle({
             x: this.x,
@@ -440,13 +471,12 @@
         callbacks.onSplash();
       }
 
-      // Keep inside outer world safety clamp
-      this.x = clamp(this.x, 300, world.WORLD_SIZE - 300);
-      this.y = clamp(this.y, 300, world.WORLD_SIZE - 300);
+      this.x = clamp(this.x, 400, world.WORLD_SIZE - 400);
+      this.y = clamp(this.y, 400, world.WORLD_SIZE - 400);
 
-      // Building collisions (skip low objects only if very high in the air)
+      // Building collisions
       if (this.z < 46) {
-        const nearby = world.queryBuildings(this.x, this.y, 48);
+        const nearby = world.queryBuildings(this.x, this.y, 52);
         for (let i = 0; i < nearby.length; i++) {
           const b = nearby[i];
           const hit = circleVsRect(this.x, this.y, this.radius, b.x, b.y, b.w, b.h);
@@ -456,8 +486,8 @@
             const vn = this.vx * hit.nx + this.vy * hit.ny;
             if (vn < 0) {
               const impactSpeed = -vn;
-              this.vx -= (1.32) * vn * hit.nx;
-              this.vy -= (1.32) * vn * hit.ny;
+              this.vx -= 1.32 * vn * hit.nx;
+              this.vy -= 1.32 * vn * hit.ny;
               this.vx *= 0.84;
               this.vy *= 0.84;
               if (impactSpeed > 75) {
@@ -466,7 +496,6 @@
                 fx.spawnSparks(this.x - hit.nx * this.radius, this.y - hit.ny * this.radius, Math.min(14, Math.round(impactSpeed / 30)));
                 callbacks.onImpact(clamp(impactSpeed / 420, 0.25, 1), true);
                 if (impactSpeed > 180 && this.driftPoints > 120) {
-                  // Hard crash breaks current drift combo
                   this.driftPoints = 0;
                   this.driftTimer = 0;
                   this.driftMultiplier = 1;
@@ -495,7 +524,6 @@
         }
       }
 
-      // Speed & distance stats
       this.speed = Math.hypot(this.vx, this.vy);
       this.speedKmh = Math.round(this.speed * 0.36);
       const stepDist = Math.hypot(this.x - prevX, this.y - prevY);
@@ -503,14 +531,14 @@
 
       // Drift detection, scoring, smoke & skidmarks
       const absLat = Math.abs(lateralSpeed);
-      const isDrifting = !airborne && absLat > 78 && forwardSpeed > 125;
+      const isDrifting = !airborne && absLat > 75 && forwardSpeed > 125;
       this.drifting = isDrifting;
       this.driftIntensity = airborne ? 0 : clamp((absLat - 55) / 210, 0, 1);
 
       if (isDrifting) {
-        const rate = (absLat * 0.42 + forwardSpeed * 0.14) * this.driftMultiplier;
+        const rate = (absLat * 0.44 + forwardSpeed * 0.14) * this.driftMultiplier;
         this.driftPoints += rate * dt;
-        this.driftTimer = 1.45;
+        this.driftTimer = 1.5;
         this.driftMultiplier = Math.min(5, 1 + Math.floor(this.driftPoints / 900));
         this.nitro = Math.min(s.nitroCapacity, this.nitro + 14 * dt);
       } else if (this.driftTimer > 0) {
@@ -526,7 +554,7 @@
         }
       }
 
-      // Tire skidmarks & smoke/dust particles
+      // Tire skidmarks & dust/smoke particles
       const rearDist = -s.length * 0.34;
       const halfTrack = s.width * 0.4;
       const rlX = this.x + ncos * rearDist - nsin * (-halfTrack);
@@ -535,28 +563,28 @@
       const rrY = this.y + nsin * rearDist + ncos * halfTrack;
 
       const emitSkid = !airborne && (this.driftIntensity > 0.18 || (this.braking && this.speed > 180) || surface === 'dirt' || surface === 'sand');
-      if (emitSkid && this.prevRearL && Math.hypot(rlX - this.prevRearL.x, rlY - this.prevRearL.y) < 90) {
+      if (emitSkid && this.prevRearL && Math.hypot(rlX - this.prevRearL.x, rlY - this.prevRearL.y) < 95) {
         const skidCol = surface === 'sand' ? '#b48a56' : surface === 'dirt' ? '#7c3f1d' : '#0b0f17';
-        const skidAlpha = surface === 'dirt' || surface === 'sand' ? 0.3 : clamp(0.18 + this.driftIntensity * 0.4, 0.18, 0.55);
+        const skidAlpha = surface === 'dirt' || surface === 'sand' ? 0.32 : clamp(0.18 + this.driftIntensity * 0.4, 0.18, 0.55);
         fx.addSkid(this.prevRearL.x, this.prevRearL.y, rlX, rlY, skidCol, 4.5, skidAlpha);
         fx.addSkid(this.prevRearR.x, this.prevRearR.y, rrX, rrY, skidCol, 4.5, skidAlpha);
       }
       this.prevRearL = airborne ? null : { x: rlX, y: rlY };
       this.prevRearR = airborne ? null : { x: rrX, y: rrY };
 
-      if (!airborne && (this.driftIntensity > 0.2 || ((surface === 'dirt' || surface === 'sand') && this.speed > 160))) {
+      if (!airborne && (this.driftIntensity > 0.2 || ((surface === 'dirt' || surface === 'sand') && this.speed > 150))) {
         const smokeCol = surface === 'sand' ? '#f3d5a5' : surface === 'dirt' ? '#c97b4b' : '#e2e8f0';
         const side = Math.random() < 0.5 ? { x: rlX, y: rlY } : { x: rrX, y: rrY };
         fx.addParticle({
           x: side.x + (Math.random() - 0.5) * 6,
           y: side.y + (Math.random() - 0.5) * 6,
-          vx: -this.vx * 0.12 + (Math.random() - 0.5) * 30,
-          vy: -this.vy * 0.12 + (Math.random() - 0.5) * 30,
+          vx: -this.vx * 0.14 + (Math.random() - 0.5) * 32,
+          vy: -this.vy * 0.14 + (Math.random() - 0.5) * 32,
           size: 5 + Math.random() * 5,
           grow: 18,
           life: 0.42 + Math.random() * 0.25,
           color: smokeCol,
-          alpha: 0.48
+          alpha: 0.5
         });
       }
 
@@ -579,7 +607,6 @@
         });
       }
 
-      // Low HP engine smoke
       if (this.hp < this.maxHp * 0.35 && Math.random() < 0.35) {
         const hoodX = this.x + ncos * (s.length * 0.34);
         const hoodY = this.y + nsin * (s.length * 0.34);
@@ -607,7 +634,6 @@
     }
   }
 
-  // Civilian Traffic & Police AI Manager
   const TRAFFIC_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#eab308', '#ec4899', '#e2e8f0', '#6366f1', '#14b8a6'];
 
   class TrafficManager {
@@ -615,24 +641,37 @@
       this.world = world;
       this.cars = [];
       this.cops = [];
-      this.maxTraffic = 22;
+      this.maxTraffic = 28;
       this.sirenBlink = 0;
     }
 
     spawnTrafficCarNear(px, py) {
       const lanes = this.world.trafficLanes;
-      for (let attempt = 0; attempt < 16; attempt++) {
+      for (let attempt = 0; attempt < 24; attempt++) {
         const lane = lanes[Math.floor(Math.random() * lanes.length)];
-        const t = 0.08 + Math.random() * 0.84;
-        const x = lane.x1 + (lane.x2 - lane.x1) * t;
-        const y = lane.y1 + (lane.y2 - lane.y1) * t;
-        const dist = Math.hypot(x - px, y - py);
-        if (dist < 620 || dist > 1650) continue;
-        // Avoid spawning on top of another car
-        if (this.cars.some((c) => Math.hypot(c.x - x, c.y - y) < 110)) continue;
+        // Quick bounding reject so we find nearby lanes fast on the huge 18000x18000 map!
+        const minLX = Math.min(lane.x1, lane.x2) - 1800;
+        const maxLX = Math.max(lane.x1, lane.x2) + 1800;
+        const minLY = Math.min(lane.y1, lane.y2) - 1800;
+        const maxLY = Math.max(lane.y1, lane.y2) + 1800;
+        if (px < minLX || px > maxLX || py < minLY || py > maxLY) continue;
 
-        const angle = Math.atan2(lane.y2 - lane.y1, lane.x2 - lane.x1);
-        const isTaxi = Math.random() < 0.18;
+        // Project player onto lane segment to pick a nearby point along long boulevards
+        const ldx = lane.x2 - lane.x1;
+        const ldy = lane.y2 - lane.y1;
+        const lenSq = ldx * ldx + ldy * ldy || 1;
+        const projT = clamp(((px - lane.x1) * ldx + (py - lane.y1) * ldy) / lenSq, 0.05, 0.95);
+        const offsetT = ((Math.random() < 0.5 ? -1 : 1) * (700 + Math.random() * 900)) / Math.sqrt(lenSq);
+        const t = clamp(projT + offsetT, 0.04, 0.94);
+
+        const x = lane.x1 + ldx * t;
+        const y = lane.y1 + ldy * t;
+        const dist = Math.hypot(x - px, y - py);
+        if (dist < 620 || dist > 1900) continue;
+        if (this.cars.some((c) => Math.hypot(c.x - x, c.y - y) < 120)) continue;
+
+        const angle = Math.atan2(ldy, ldx);
+        const isTaxi = Math.random() < 0.2;
         const isVan = !isTaxi && Math.random() < 0.22;
         this.cars.push({
           x,
@@ -641,7 +680,7 @@
           vy: Math.sin(angle) * 160,
           angle,
           lane,
-          baseSpeed: isVan ? 145 : 165 + Math.random() * 55,
+          baseSpeed: isVan ? 148 : 170 + Math.random() * 60,
           width: isVan ? 25 : 22,
           length: isVan ? 50 : 44,
           color: isTaxi ? '#facc15' : TRAFFIC_COLORS[Math.floor(Math.random() * TRAFFIC_COLORS.length)],
@@ -656,11 +695,11 @@
     }
 
     spawnPoliceNear(px, py, heat) {
-      for (let attempt = 0; attempt < 16; attempt++) {
+      for (let attempt = 0; attempt < 18; attempt++) {
         const a = Math.random() * Math.PI * 2;
-        const dist = 780 + Math.random() * 480;
-        const x = clamp(px + Math.cos(a) * dist, 950, this.world.WORLD_SIZE - 500);
-        const y = clamp(py + Math.sin(a) * dist, 600, this.world.WORLD_SIZE - 500);
+        const dist = 800 + Math.random() * 520;
+        const x = clamp(px + Math.cos(a) * dist, 1500, this.world.WORLD_SIZE - 1000);
+        const y = clamp(py + Math.sin(a) * dist, 1200, this.world.WORLD_SIZE - 1000);
         if (this.world.isOcean(x, y) || this.world.isInLake(x, y) || this.world.pointHitsBuilding(x, y, 28)) continue;
         this.cops.push({
           x,
@@ -668,8 +707,8 @@
           vx: 0,
           vy: 0,
           angle: Math.atan2(py - y, px - x),
-          maxSpeed: 420 + heat * 46,
-          accel: 460 + heat * 40,
+          maxSpeed: 425 + heat * 46,
+          accel: 465 + heat * 40,
           width: 25,
           length: 51,
           radius: 18,
@@ -687,7 +726,6 @@
     update(dt, player, heat, chillMode, fx, callbacks) {
       this.sirenBlink += dt * 11;
 
-      // Maintain lively traffic around player
       while (this.cars.length < this.maxTraffic) {
         const before = this.cars.length;
         this.spawnTrafficCarNear(player.x, player.y);
@@ -697,7 +735,7 @@
       for (let i = this.cars.length - 1; i >= 0; i--) {
         const c = this.cars[i];
         const distToPlayer = Math.hypot(c.x - player.x, c.y - player.y);
-        if (distToPlayer > 1950) {
+        if (distToPlayer > 2200) {
           this.cars.splice(i, 1);
           continue;
         }
@@ -709,19 +747,15 @@
           c.x += c.vx * dt;
           c.y += c.vy * dt;
         } else {
-          // Move smoothly along lane
           const dx = c.lane.x2 - c.x;
           const dy = c.lane.y2 - c.y;
           const rem = Math.hypot(dx, dy);
-          if (rem < 50) {
-            // Despawn at end of lane (will recycle near player)
+          if (rem < 55) {
             this.cars.splice(i, 1);
             continue;
           }
-          const targetAngle = Math.atan2(dy, dx);
-          c.angle = targetAngle;
+          c.angle = Math.atan2(dy, dx);
 
-          // Slow down if another car is right in front
           let desiredSpeed = c.baseSpeed;
           const fxDir = Math.cos(c.angle);
           const fyDir = Math.sin(c.angle);
@@ -731,12 +765,12 @@
             const ox = o.x - c.x;
             const oy = o.y - c.y;
             const d = Math.hypot(ox, oy);
-            if (d < 110 && ox * fxDir + oy * fyDir > 40) {
+            if (d < 115 && ox * fxDir + oy * fyDir > 40) {
               desiredSpeed = 0;
               break;
             }
           }
-          if (distToPlayer < 120 && (player.x - c.x) * fxDir + (player.y - c.y) * fyDir > 30) {
+          if (distToPlayer < 125 && (player.x - c.x) * fxDir + (player.y - c.y) * fyDir > 30) {
             desiredSpeed = Math.min(desiredSpeed, 30);
           }
 
@@ -748,7 +782,6 @@
           c.y += c.vy * dt;
         }
 
-        // Near-miss bonus check!
         if (!c.nearMissed && player.z < 12 && player.speed > 260 && distToPlayer < 64 && distToPlayer > c.radius + player.radius + 4) {
           c.nearMissed = true;
           callbacks.onNearMiss(c.x, c.y);
@@ -756,7 +789,6 @@
           c.nearMissed = false;
         }
 
-        // Collision with Player
         if (player.z < 24 && distToPlayer < c.radius + player.radius) {
           const nx = (player.x - c.x) / (distToPlayer || 1);
           const ny = (player.y - c.y) / (distToPlayer || 1);
@@ -806,7 +838,7 @@
         const dist = Math.hypot(dx, dy);
         if (dist < nearestCopDist) nearestCopDist = dist;
 
-        if (dist > 2200) {
+        if (dist > 2400) {
           this.cops.splice(i, 1);
           continue;
         }
@@ -818,13 +850,11 @@
           cop.x += cop.vx * dt;
           cop.y += cop.vy * dt;
         } else {
-          // Aim slightly ahead of player to intercept
           const leadT = clamp(dist / 900, 0, 0.65);
           const tx = player.x + player.vx * leadT;
           const ty = player.y + player.vy * leadT;
           let desiredAngle = Math.atan2(ty - cop.y, tx - cop.x);
 
-          // Simple obstacle feeler avoidance
           const aheadX = cop.x + Math.cos(cop.angle) * 65;
           const aheadY = cop.y + Math.sin(cop.angle) * 65;
           if (this.world.pointHitsBuilding(aheadX, aheadY, 16) || this.world.isOcean(aheadX, aheadY)) {
@@ -848,7 +878,6 @@
           cop.y += cop.vy * dt;
         }
 
-        // Building collision for cops
         const bList = this.world.queryBuildings(cop.x, cop.y, 40);
         for (let bIdx = 0; bIdx < bList.length; bIdx++) {
           const b = bList[bIdx];
@@ -861,7 +890,6 @@
           }
         }
 
-        // Police vs Player collision
         if (player.z < 24 && dist < cop.radius + player.radius) {
           const nx = (player.x - cop.x) / (dist || 1);
           const ny = (player.y - cop.y) / (dist || 1);
@@ -884,7 +912,6 @@
               fx.spawnSparks((player.x + cop.x) * 0.5, (player.y + cop.y) * 0.5, 10);
               player.takeDamage(Math.round(clamp(-relN * 0.055, 3, 20)), callbacks);
               callbacks.onImpact(clamp(-relN / 420, 0.3, 1), false);
-              // High-speed takedown of cop car!
               if (player.speed > 340 && player.nitroActive) {
                 cop.hp -= 65;
                 cop.stunTimer = 1.4;

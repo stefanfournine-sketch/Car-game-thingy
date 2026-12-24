@@ -1,10 +1,9 @@
-// Overdrive Bay — 7200x7200 Seamless 5-District Open World Generator
+// Overdrive Bay v1.1 — 18000x18000 (3x Expanded) Open World with Metro City & Rural Zones
 (function () {
-  const WORLD_SIZE = 7200;
-  const CELL_SIZE = 300;
+  const WORLD_SIZE = 18000;
+  const CELL_SIZE = 450;
   const GRID_COLS = Math.ceil(WORLD_SIZE / CELL_SIZE);
 
-  // Deterministic PRNG so the world is identical every launch
   function mulberry32(seed) {
     let a = seed >>> 0;
     return function () {
@@ -28,54 +27,105 @@
     return (px - cx) * (px - cx) + (py - cy) * (py - cy);
   }
 
+  function createSpatialGrid(items, getBounds) {
+    const grid = Array.from({ length: GRID_COLS * GRID_COLS }, () => []);
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const b = getBounds(it);
+      const minC = Math.max(0, Math.floor(b.x1 / CELL_SIZE));
+      const maxC = Math.min(GRID_COLS - 1, Math.floor(b.x2 / CELL_SIZE));
+      const minR = Math.max(0, Math.floor(b.y1 / CELL_SIZE));
+      const maxR = Math.min(GRID_COLS - 1, Math.floor(b.y2 / CELL_SIZE));
+      for (let rr = minR; rr <= maxR; rr++) {
+        for (let cc = minC; cc <= maxC; cc++) {
+          grid[rr * GRID_COLS + cc].push(it);
+        }
+      }
+    }
+    return grid;
+  }
+
+  function querySpatialGrid(grid, x, y, radius) {
+    const minC = Math.max(0, Math.floor((x - radius) / CELL_SIZE));
+    const maxC = Math.min(GRID_COLS - 1, Math.floor((x + radius) / CELL_SIZE));
+    const minR = Math.max(0, Math.floor((y - radius) / CELL_SIZE));
+    const maxR = Math.min(GRID_COLS - 1, Math.floor((y + radius) / CELL_SIZE));
+    const seen = new Set();
+    const out = [];
+    for (let rr = minR; rr <= maxR; rr++) {
+      for (let cc = minC; cc <= maxC; cc++) {
+        const list = grid[rr * GRID_COLS + cc];
+        for (let i = 0; i < list.length; i++) {
+          const it = list[i];
+          if (!seen.has(it)) {
+            seen.add(it);
+            out.push(it);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
   function createWorld() {
-    const rand = mulberry32(20261223);
+    const rand = mulberry32(20261224);
 
     const districts = [
       {
         id: 'downtown',
-        name: 'Neon Downtown',
-        subtitle: 'High-Rise Financial & Neon Core',
-        color: '#00d4ff',
-        fastTravel: { x: 3500, y: 3920, angle: -Math.PI / 2 }
+        name: 'Metro Downtown',
+        subtitle: 'High-Rise Financial & Neon City Core',
+        color: '#38bdf8',
+        fastTravel: { x: 8550, y: 9480, angle: -Math.PI / 2 }
       },
       {
         id: 'coast',
         name: 'Sunset Coast & Pier',
-        subtitle: 'Golden Beaches & Ocean Boardwalk',
-        color: '#ff6b6b',
-        fastTravel: { x: 1480, y: 3500, angle: Math.PI }
+        subtitle: 'Pacific Highway, Beaches & Boardwalk',
+        color: '#fb7185',
+        fastTravel: { x: 3100, y: 8800, angle: Math.PI }
+      },
+      {
+        id: 'rural',
+        name: 'Cloverdale Farmlands',
+        subtitle: 'Rural Barns, Dirt Rally Lanes & Pastures',
+        color: '#84cc16',
+        fastTravel: { x: 4200, y: 3400, angle: 0 }
+      },
+      {
+        id: 'hills',
+        name: 'Pinewood Raceway',
+        subtitle: 'Alpine Forest & Grand Apex Circuit',
+        color: '#22c55e',
+        fastTravel: { x: 10500, y: 4050, angle: 0 }
       },
       {
         id: 'canyon',
         name: 'Redrock Canyon',
-        subtitle: 'Desert Mesas & Rally Dirt Trails',
+        subtitle: 'Desert Mesas & High-Speed Dirt Trails',
         color: '#f59e0b',
-        fastTravel: { x: 5450, y: 3500, angle: 0 }
+        fastTravel: { x: 13800, y: 8800, angle: 0 }
       },
       {
         id: 'harbor',
         name: 'Harbor Stunt Park',
         subtitle: 'Container Docks & Mega Ramp Arena',
-        color: '#38bdf8',
-        fastTravel: { x: 3200, y: 5480, angle: 0 }
+        color: '#60a5fa',
+        fastTravel: { x: 7400, y: 13900, angle: 0 }
       },
       {
-        id: 'hills',
-        name: 'Pinewood Raceway',
-        subtitle: 'Alpine Forest & Apex Speed Circuit',
-        color: '#52e37d',
-        fastTravel: { x: 3850, y: 1740, angle: 0 }
+        id: 'valley',
+        name: 'Oakridge Valley',
+        subtitle: 'South Rural Roads, Orchards & Gravel Stages',
+        color: '#a3e635',
+        fastTravel: { x: 13600, y: 14100, angle: -Math.PI * 0.5 }
       }
     ];
 
-    // Road segments: { x1, y1, x2, y2, width, type: 'highway'|'avenue'|'dirt'|'track'|'pier', markings: bool }
     const roads = [];
-
     function addRoad(x1, y1, x2, y2, width, type = 'avenue', markings = true) {
       roads.push({ x1, y1, x2, y2, width, type, markings });
     }
-
     function addPolylineRoad(pts, width, type, closed = false, markings = true) {
       for (let i = 0; i < pts.length - 1; i++) {
         addRoad(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], width, type, markings);
@@ -85,119 +135,207 @@
       }
     }
 
-    // 1. Downtown Grid Avenues
-    const gridX = [2200, 2850, 3500, 4150, 4800];
-    const gridY = [2200, 2850, 3500, 4150, 4700];
+    // 1. METRO DOWNTOWN GRID (7x7 sprawling city boulevards & avenues!)
+    const gridX = [5400, 6450, 7500, 8550, 9600, 10650, 11700];
+    const gridY = [5800, 6800, 7800, 8800, 9800, 10800, 11800];
     for (const gx of gridX) {
-      addRoad(gx, 2200, gx, 4700, gx === 3500 || gx === 2200 || gx === 4800 ? 184 : 156, 'avenue', true);
+      const isMain = gx === 5400 || gx === 8550 || gx === 11700;
+      addRoad(gx, 5800, gx, 11800, isMain ? 196 : 162, isMain ? 'boulevard' : 'avenue', true);
     }
     for (const gy of gridY) {
-      addRoad(2200, gy, 4800, gy, gy === 3500 || gy === 2200 || gy === 4700 ? 184 : 156, 'avenue', true);
+      const isMain = gy === 5800 || gy === 8800 || gy === 11800;
+      addRoad(5400, gy, 11700, gy, isMain ? 196 : 162, isMain ? 'boulevard' : 'avenue', true);
     }
 
-    // 2. Sunset Coast Boulevard & Connectors
-    addRoad(1480, 1450, 1480, 5650, 176, 'highway', true);
-    addRoad(1480, 2200, 2200, 2200, 170, 'avenue', true);
-    addRoad(1480, 3500, 2200, 3500, 184, 'avenue', true);
-    addRoad(1480, 4700, 2200, 4700, 170, 'avenue', true);
-    // North coastal scenic highway connecting Coast -> Pinewood Hills
+    // City Intersections (for crosswalks & traffic lights!)
+    const intersections = [];
+    for (const gx of gridX) {
+      for (const gy of gridY) {
+        if (gx === 8550 && gy === 8800) continue; // Central plaza fountain roundabout
+        intersections.push({
+          x: gx,
+          y: gy,
+          size: (gx === 5400 || gx === 8550 || gx === 11700 || gy === 5800 || gy === 8800 || gy === 11800) ? 196 : 162,
+          hasSignals: ((gx + gy) / 50) % 2 === 0
+        });
+      }
+    }
+
+    // 2. SUNSET COAST HIGHWAY & BOARDWALK PIER (West)
+    addRoad(3100, 2600, 3100, 14900, 188, 'highway', true);
+    addRoad(3100, 5800, 5400, 5800, 182, 'boulevard', true);
+    addRoad(3100, 7800, 5400, 7800, 164, 'avenue', true);
+    addRoad(3100, 8800, 5400, 8800, 192, 'boulevard', true);
+    addRoad(3100, 10800, 5400, 10800, 164, 'avenue', true);
+    addRoad(3100, 11800, 5400, 11800, 182, 'boulevard', true);
+    // Mid-coast residential avenue
+    addRoad(4250, 5800, 4250, 11800, 152, 'avenue', true);
+    // Sunset Wooden Pier jutting west into the ocean
+    addRoad(3100, 8800, 960, 8800, 144, 'pier', false);
+
+    // 3. CLOVERDALE RURAL FARMLANDS (North-West — country lanes & packed dirt rally tracks!)
+    // Paved country highway looping coast -> rural -> mountains
     addPolylineRoad([
-      [1480, 1450],
-      [1820, 880],
-      [2520, 720],
-      [3500, 720]
-    ], 170, 'highway', false, true);
-    // South coastal connector to Harbor
+      [3100, 2600],
+      [3850, 1850],
+      [5400, 1650],
+      [6900, 2100],
+      [7500, 4150],
+      [7500, 5800]
+    ], 158, 'highway', false, true);
+    addRoad(5400, 1650, 5400, 5800, 150, 'avenue', true);
+    // Cloverdale Winding Gravel/Dirt Rally Stages (built for the Gravel RS WRC!)
     addPolylineRoad([
-      [1480, 5650],
-      [1850, 6040],
-      [2450, 6080],
-      [4800, 6080]
-    ], 170, 'highway', false, true);
+      [3100, 4400],
+      [3950, 3600],
+      [4600, 3950],
+      [5400, 3400],
+      [6450, 3950],
+      [6450, 5800]
+    ], 146, 'dirt', false, false);
+    addPolylineRoad([
+      [2550, 3200],
+      [3100, 2600],
+      [4200, 2900],
+      [4850, 2250],
+      [5400, 1650]
+    ], 140, 'dirt', false, false);
 
-    // 3. Sunset Wooden Pier jutting west into the ocean
-    addRoad(1480, 3500, 520, 3500, 132, 'pier', false);
-
-    // 4. Harbor Docks connectors & perimeter
-    addRoad(2200, 4700, 2200, 6080, 168, 'avenue', true);
-    addRoad(4800, 4700, 4800, 6080, 168, 'avenue', true);
-    addRoad(3500, 4700, 3500, 5050, 168, 'avenue', true);
-    addRoad(3500, 5900, 3500, 6080, 168, 'avenue', true);
-
-    // 5. Pinewood Hills Connectors & Apex Raceway Circuit
-    addRoad(3500, 2200, 3500, 1760, 176, 'avenue', true);
-    addRoad(4800, 2200, 4800, 1760, 168, 'avenue', true);
-    addRoad(2200, 2200, 2200, 1680, 152, 'avenue', true);
+    // 4. PINEWOOD MOUNTAINS & GRAND APEX RACEWAY (North)
+    addRoad(8550, 5800, 8550, 4050, 184, 'boulevard', true);
+    addRoad(11700, 5800, 11700, 4050, 176, 'avenue', true);
+    addRoad(9600, 5800, 9600, 4050, 160, 'avenue', true);
 
     const racewayPts = [
-      [2680, 1740],
-      [4960, 1740],
-      [5300, 1480],
-      [5240, 1020],
-      [4760, 840],
-      [4140, 960],
-      [3820, 1260],
-      [3380, 1260],
-      [3040, 920],
-      [2560, 920],
-      [2380, 1340]
+      [7850, 4050],
+      [13100, 4050],
+      [13950, 3500],
+      [13850, 2350],
+      [12700, 1750],
+      [11200, 2050],
+      [10450, 2750],
+      [9400, 2750],
+      [8650, 1850],
+      [7600, 1850],
+      [7150, 2950]
     ];
-    addPolylineRoad(racewayPts, 190, 'track', true, true);
+    addPolylineRoad(racewayPts, 200, 'track', true, true);
 
-    // 6. Redrock Canyon Dirt Rally Network
-    const canyonLoop = [
-      [4800, 2200],
-      [5540, 2240],
-      [6240, 2720],
-      [6360, 3520],
-      [6020, 4280],
-      [6300, 5060],
-      [5700, 5780],
-      [4800, 5880]
-    ];
-    addPolylineRoad(canyonLoop, 156, 'dirt', false, false);
-    addRoad(4800, 3500, 5600, 3500, 146, 'dirt', false);
-    addRoad(5600, 3500, 6360, 3520, 146, 'dirt', false);
-    addRoad(4800, 4700, 5580, 4660, 146, 'dirt', false);
-    addRoad(5580, 4660, 6020, 4280, 146, 'dirt', false);
-    // North Canyon Trail linking Raceway -> Canyon
+    // Scenic mountain dirt rally link (Raceway East -> Canyon North)
     addPolylineRoad([
-      [5300, 1480],
-      [5920, 1760],
-      [6240, 2720]
+      [13950, 3500],
+      [15200, 4100],
+      [15850, 5400],
+      [15400, 6800]
+    ], 150, 'dirt', false, false);
+
+    // 5. REDROCK CANYON & RALLY DUNES (East)
+    const canyonOuter = [
+      [11700, 5800],
+      [13500, 5700],
+      [15400, 6800],
+      [16250, 8500],
+      [15900, 10400],
+      [14600, 11700],
+      [11700, 11800]
+    ];
+    addPolylineRoad(canyonOuter, 158, 'dirt', false, false);
+    // Cross-canyon fast dirt rally trails
+    addPolylineRoad([
+      [11700, 8800],
+      [13500, 8800],
+      [14800, 9350],
+      [16250, 8500]
+    ], 150, 'dirt', false, false);
+    addPolylineRoad([
+      [13500, 5700],
+      [13650, 7400],
+      [13500, 8800],
+      [13100, 10450],
+      [14600, 11700]
     ], 144, 'dirt', false, false);
 
-    // Special flat drivable pads
+    // 6. HARBOR DOCKS & MEGA STUNT PARK (South)
+    addRoad(5400, 11800, 5400, 15650, 178, 'boulevard', true);
+    addRoad(11700, 11800, 11700, 15650, 178, 'boulevard', true);
+    addRoad(8550, 11800, 8550, 12800, 176, 'avenue', true);
+    addRoad(8550, 15050, 8550, 15650, 176, 'avenue', true);
+    // Southern Coastal Expressway
+    addPolylineRoad([
+      [3100, 14900],
+      [4100, 15650],
+      [5400, 15650],
+      [11700, 15650],
+      [13800, 15550],
+      [15400, 14500],
+      [15900, 12600],
+      [14600, 11700]
+    ], 182, 'highway', false, true);
+
+    // 7. OAKRIDGE VALLEY RURAL FARMLANDS (South-East — sweeping dirt & rural orchard roads!)
+    addPolylineRoad([
+      [11700, 13400],
+      [13200, 13200],
+      [14200, 14100],
+      [15400, 14500]
+    ], 148, 'dirt', false, false);
+    addPolylineRoad([
+      [13100, 11800],
+      [13450, 13700],
+      [13800, 15550]
+    ], 148, 'dirt', false, false);
+
+    // Special Drivable Concrete/Plaza Pads
     const pads = [
-      // Stunt Arena concrete pad
-      { x: 2420, y: 5020, w: 1520, h: 900, type: 'stunt_pad' },
-      // Container Yard concrete pad
-      { x: 3940, y: 5020, w: 1080, h: 900, type: 'concrete' },
-      // Central Downtown Plaza
-      { x: 3280, y: 3280, w: 440, h: 440, type: 'plaza' }
+      // Huge Harbor Mega Stunt Arena
+      { x: 5850, y: 12750, w: 3150, h: 2350, type: 'stunt_pad' },
+      // Harbor Shipping Container Yard
+      { x: 9150, y: 12750, w: 2300, h: 2350, type: 'concrete' },
+      // Central Metro Fountain Plaza
+      { x: 8220, y: 8470, w: 660, h: 660, type: 'plaza' },
+      // Metro Urban Park (lush downtown park block with pathways!)
+      { x: 6600, y: 6950, w: 750, h: 700, type: 'park' },
+      { x: 9750, y: 9950, w: 750, h: 700, type: 'park' }
     ];
 
-    // Water bodies (besides outer ocean)
+    // Rural Patchwork Farm Fields (visual ground patches in Cloverdale & Oakridge Valley!)
+    const farmFields = [
+      // Cloverdale NW
+      { x: 2400, y: 1900, w: 580, h: 480, color: '#a3b844', stripe: '#8ea335' },
+      { x: 3500, y: 2350, w: 620, h: 520, color: '#d4a74a', stripe: '#c09338' },
+      { x: 4300, y: 4250, w: 820, h: 560, color: '#6b8e3d', stripe: '#5b7a32' },
+      { x: 3450, y: 4750, w: 760, h: 540, color: '#c89b44', stripe: '#b58835' },
+      { x: 5650, y: 2150, w: 720, h: 620, color: '#7c9a3e', stripe: '#6a8632' },
+      { x: 5650, y: 4450, w: 620, h: 680, color: '#d4a74a', stripe: '#bd9038' },
+      // Oakridge Valley SE
+      { x: 12050, y: 12150, w: 840, h: 740, color: '#7ea140', stripe: '#6b8b34' },
+      { x: 12050, y: 14050, w: 960, h: 920, color: '#cfa346', stripe: '#b88e36' },
+      { x: 14250, y: 12350, w: 1050, h: 980, color: '#6b8e3d', stripe: '#5a7831' },
+      { x: 13850, y: 14650, w: 920, h: 640, color: '#8ea63b', stripe: '#7a9030' }
+    ];
+
+    // Lakes & Ponds
     const lakes = [
-      { x: 1960, y: 1280, rx: 230, ry: 165, name: 'Pinewood Lake' },
-      { x: 5620, y: 3040, rx: 140, ry: 105, name: 'Canyon Oasis' }
+      { x: 6350, y: 2700, rx: 380, ry: 270, name: 'Pinewood Lake' },
+      { x: 14650, y: 8050, rx: 260, ry: 190, name: 'Redrock Oasis' },
+      { x: 3820, y: 4180, rx: 190, ry: 135, name: 'Clover Pond' },
+      { x: 14600, y: 13600, rx: 210, ry: 145, name: 'Oakridge Pond' }
     ];
 
-    // Helper to check coastal ocean boundary (organic coastline)
     function getWestCoastX(y) {
-      return 840 + Math.sin(y * 0.0014) * 95 + Math.cos(y * 0.0031) * 45;
+      return 1520 + Math.sin(y * 0.00075) * 180 + Math.cos(y * 0.0018) * 75;
     }
 
     function isOnPier(x, y) {
-      return x >= 450 && x <= 1480 && Math.abs(y - 3500) <= 72;
+      return x >= 880 && x <= 3100 && Math.abs(y - 8800) <= 78;
     }
 
     function isOcean(x, y) {
       if (isOnPier(x, y)) return false;
       if (x < getWestCoastX(y)) return true;
-      if (y < 420 + Math.sin(x * 0.0018) * 55) return true;
-      if (x > 6840 + Math.cos(y * 0.002) * 55) return true;
-      if (y > 6420 + Math.sin(x * 0.0016) * 55) return true;
+      if (y < 760 + Math.sin(x * 0.0009) * 90) return true;
+      if (x > 17150 + Math.cos(y * 0.001) * 90) return true;
+      if (y > 16750 + Math.sin(x * 0.00085) * 90) return true;
       return false;
     }
 
@@ -213,42 +351,40 @@
     function getBiome(x, y) {
       if (isOcean(x, y)) return 'ocean';
       const coastX = getWestCoastX(y);
-      if (x < coastX + 410 && y > 1250 && y < 6100) return 'beach';
-      if (y < 2060) return 'hills';
-      if (y > 4800 && x > 1950 && x < 5150) return 'harbor';
-      if (x > 4920) return 'canyon';
-      if (x < 2040) return 'coast';
+      if (x < coastX + 680 && y > 2400 && y < 15600) return 'beach';
+      if (y < 5450 && x < 6800) return 'rural';
+      if (y > 11950 && x > 11850) return 'rural';
+      if (y < 5350) return 'hills';
+      if (y > 12050 && x > 4500 && x <= 11850) return 'harbor';
+      if (x > 12000) return 'canyon';
+      if (x < 4850) return 'coast';
       return 'downtown';
     }
 
     function getDistrict(x, y) {
       const b = getBiome(x, y);
       if (b === 'beach' || b === 'coast' || b === 'ocean') return districts[1];
-      if (b === 'hills') return districts[4];
-      if (b === 'harbor') return districts[3];
-      if (b === 'canyon') return districts[2];
+      if (b === 'rural') return y > 10000 ? districts[6] : districts[2];
+      if (b === 'hills') return districts[3];
+      if (b === 'canyon') return districts[4];
+      if (b === 'harbor') return districts[5];
       return districts[0];
     }
 
-    // Spatial hash for roads so getSurface & placement checks are O(1)
-    const roadGrid = Array.from({ length: GRID_COLS * GRID_COLS }, () => []);
-    for (const r of roads) {
-      const pad = r.width * 0.65 + 40;
-      const minC = Math.max(0, Math.floor((Math.min(r.x1, r.x2) - pad) / CELL_SIZE));
-      const maxC = Math.min(GRID_COLS - 1, Math.floor((Math.max(r.x1, r.x2) + pad) / CELL_SIZE));
-      const minR = Math.max(0, Math.floor((Math.min(r.y1, r.y2) - pad) / CELL_SIZE));
-      const maxR = Math.min(GRID_COLS - 1, Math.floor((Math.max(r.y1, r.y2) + pad) / CELL_SIZE));
-      for (let rr = minR; rr <= maxR; rr++) {
-        for (let cc = minC; cc <= maxC; cc++) {
-          roadGrid[rr * GRID_COLS + cc].push(r);
-        }
-      }
-    }
+    const roadGrid = createSpatialGrid(roads, (r) => {
+      const pad = r.width * 0.65 + 45;
+      return {
+        x1: Math.min(r.x1, r.x2) - pad,
+        y1: Math.min(r.y1, r.y2) - pad,
+        x2: Math.max(r.x1, r.x2) + pad,
+        y2: Math.max(r.y1, r.y2) + pad
+      };
+    });
 
     function isNearRoad(x, y, extraMargin = 0) {
       const c = Math.floor(x / CELL_SIZE);
       const r = Math.floor(y / CELL_SIZE);
-      if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_COLS) return false;
+      if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_COLS) return null;
       const list = roadGrid[r * GRID_COLS + c];
       for (let i = 0; i < list.length; i++) {
         const seg = list[i];
@@ -265,7 +401,7 @@
       if (isOcean(x, y) || isInLake(x, y)) return 'water';
       for (const p of pads) {
         if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) {
-          return 'asphalt';
+          return p.type === 'park' ? 'grass' : 'asphalt';
         }
       }
       const road = isNearRoad(x, y, 0);
@@ -277,109 +413,120 @@
       const biome = getBiome(x, y);
       if (biome === 'beach') return 'sand';
       if (biome === 'canyon') return 'dirt';
-      if (biome === 'harbor') return 'concrete';
-      if (biome === 'downtown') return 'concrete';
+      if (biome === 'harbor' || biome === 'downtown') return 'concrete';
       return 'grass';
     }
 
-    // Repair & Nitro Drive-Thru Shops (1 per district)
+    // Drive-Thru Repair & Nitro Shops (7 across the giant map!)
     const repairShops = [
-      { id: 'rep_dt', name: 'Downtown Pit Stop', x: 2525, y: 3175, radius: 72 },
-      { id: 'rep_coast', name: 'Boardwalk Garage', x: 1650, y: 3170, radius: 72 },
-      { id: 'rep_canyon', name: 'Redrock Outpost', x: 5450, y: 3680, radius: 72 },
-      { id: 'rep_harbor', name: 'Dockside Service', x: 2640, y: 5220, radius: 72 },
-      { id: 'rep_hills', name: 'Apex Pit Lane', x: 3820, y: 1580, radius: 72 }
+      { id: 'rep_dt_w', name: 'Midtown Pit Stop', x: 6975, y: 8300, radius: 78 },
+      { id: 'rep_dt_e', name: 'Eastside Garage', x: 10125, y: 7300, radius: 78 },
+      { id: 'rep_coast', name: 'Boardwalk Service', x: 3560, y: 8350, radius: 78 },
+      { id: 'rep_rural', name: 'Cloverdale Barn Shop', x: 4860, y: 3120, radius: 78 },
+      { id: 'rep_hills', name: 'Apex Pit Lane', x: 10500, y: 3750, radius: 78 },
+      { id: 'rep_canyon', name: 'Redrock Outpost', x: 13500, y: 9220, radius: 78 },
+      { id: 'rep_harbor', name: 'Dockside Service', x: 6250, y: 13200, radius: 78 },
+      { id: 'rep_valley', name: 'Oakridge Farm Auto', x: 13180, y: 13620, radius: 78 }
     ];
 
-    // Stunt Jump Ramps (12 named ramps across all 5 biomes!)
+    // 16 Named Stunt Ramps across all biomes!
     const ramps = [
-      { id: 'ramp_pier', name: 'Sunset Pier Leap', x: 640, y: 3500, w: 120, h: 74, angle: Math.PI, power: 460 },
-      { id: 'ramp_beach', name: 'Boardwalk Wave', x: 1180, y: 2740, w: 110, h: 68, angle: -Math.PI / 2, power: 400 },
-      { id: 'ramp_plaza', name: 'Downtown Skyhop', x: 3500, y: 3740, w: 110, h: 66, angle: -Math.PI / 2, power: 410 },
-      { id: 'ramp_dt_east', name: 'Neon Overpass', x: 4475, y: 3500, w: 115, h: 68, angle: 0, power: 420 },
-      { id: 'ramp_stunt_1', name: 'Arena Mega East', x: 2980, y: 5480, w: 135, h: 80, angle: 0, power: 490 },
-      { id: 'ramp_stunt_2', name: 'Arena Mega West', x: 3420, y: 5480, w: 135, h: 80, angle: Math.PI, power: 490 },
-      { id: 'ramp_stunt_3', name: 'Arena North Flip', x: 3200, y: 5250, w: 120, h: 74, angle: Math.PI / 2, power: 440 },
-      { id: 'ramp_stunt_4', name: 'Harbor Crane Launch', x: 3200, y: 5740, w: 120, h: 74, angle: -Math.PI / 2, power: 450 },
-      { id: 'ramp_canyon_1', name: 'Redrock Dune Jump', x: 5840, y: 3500, w: 120, h: 74, angle: 0, power: 440 },
-      { id: 'ramp_canyon_2', name: 'Mesa Ridge Drop', x: 5860, y: 4720, w: 115, h: 70, angle: Math.PI * 0.75, power: 430 },
-      { id: 'ramp_canyon_3', name: 'Oasis Vault', x: 5340, y: 2560, w: 115, h: 70, angle: -Math.PI * 0.25, power: 420 },
-      { id: 'ramp_hills', name: 'Pinewood Crest', x: 4320, y: 1740, w: 115, h: 72, angle: 0, power: 430 }
+      { id: 'ramp_pier', name: 'Sunset Pier Leap', x: 1180, y: 8800, w: 130, h: 78, angle: Math.PI, power: 480 },
+      { id: 'ramp_beach_n', name: 'Pacific Wave Hop', x: 2450, y: 6900, w: 115, h: 70, angle: -Math.PI / 2, power: 420 },
+      { id: 'ramp_beach_s', name: 'Surfside Launch', x: 2450, y: 11600, w: 115, h: 70, angle: Math.PI / 2, power: 420 },
+      { id: 'ramp_plaza', name: 'Metro Plaza Skyhop', x: 8550, y: 9240, w: 115, h: 68, angle: -Math.PI / 2, power: 430 },
+      { id: 'ramp_dt_n', name: 'Midtown Overpass', x: 9600, y: 6300, w: 115, h: 68, angle: 0, power: 420 },
+      { id: 'ramp_dt_s', name: 'Downtown Skyline', x: 7500, y: 11300, w: 115, h: 68, angle: Math.PI, power: 420 },
+      { id: 'ramp_stunt_1', name: 'Arena Mega East', x: 7020, y: 13900, w: 145, h: 84, angle: 0, power: 510 },
+      { id: 'ramp_stunt_2', name: 'Arena Mega West', x: 7780, y: 13900, w: 145, h: 84, angle: Math.PI, power: 510 },
+      { id: 'ramp_stunt_3', name: 'Arena North Flip', x: 7400, y: 13420, w: 130, h: 78, angle: Math.PI / 2, power: 460 },
+      { id: 'ramp_stunt_4', name: 'Harbor Crane Vault', x: 7400, y: 14380, w: 130, h: 78, angle: -Math.PI / 2, power: 470 },
+      { id: 'ramp_rural', name: 'Clover Hay Jump', x: 4620, y: 3940, w: 115, h: 70, angle: 0.3, power: 420 },
+      { id: 'ramp_valley', name: 'Oakridge Creek Hop', x: 13850, y: 13900, w: 115, h: 70, angle: 0.5, power: 430 },
+      { id: 'ramp_canyon_1', name: 'Redrock Dune Jump', x: 14650, y: 9280, w: 130, h: 76, angle: 0, power: 460 },
+      { id: 'ramp_canyon_2', name: 'Mesa Ridge Drop', x: 15250, y: 11050, w: 120, h: 72, angle: Math.PI * 0.75, power: 440 },
+      { id: 'ramp_canyon_3', name: 'Oasis Vault', x: 14250, y: 6350, w: 120, h: 72, angle: 0.45, power: 440 },
+      { id: 'ramp_hills', name: 'Apex Crest Jump', x: 11200, y: 4050, w: 120, h: 74, angle: 0, power: 440 }
     ];
 
-    // Speed Traps (glowing radar arches across fast straightaways)
+    // 6 Speed Traps across highways & straightaways
     const speedTraps = [
-      { id: 'trap_dt', name: 'Downtown Straight', x: 3500, y: 2525, radius: 85, targetKmh: 195, reward: 1200 },
-      { id: 'trap_coast', name: 'Sunset Highway', x: 1480, y: 4200, radius: 85, targetKmh: 215, reward: 1500 },
-      { id: 'trap_track', name: 'Apex Backstretch', x: 3820, y: 1740, radius: 95, targetKmh: 235, reward: 2000 },
-      { id: 'trap_harbor', name: 'Dockside Drag', x: 3650, y: 6080, radius: 85, targetKmh: 210, reward: 1500 }
+      { id: 'trap_dt', name: 'Metro Boulevard', x: 8550, y: 7300, radius: 92, targetKmh: 200, reward: 1200 },
+      { id: 'trap_coast', name: 'Pacific Coast Hwy', x: 3100, y: 10200, radius: 92, targetKmh: 220, reward: 1500 },
+      { id: 'trap_track', name: 'Grand Apex Straight', x: 10400, y: 4050, radius: 100, targetKmh: 245, reward: 2200 },
+      { id: 'trap_harbor', name: 'South Expressway', x: 8550, y: 15650, radius: 92, targetKmh: 225, reward: 1600 },
+      { id: 'trap_rural', name: 'Cloverdale Rally Trap', x: 5400, y: 2550, radius: 92, targetKmh: 190, reward: 1400 },
+      { id: 'trap_canyon', name: 'Redrock Dirt Trap', x: 13500, y: 7600, radius: 92, targetKmh: 195, reward: 1800 }
     ];
 
-    // Replayable Open-World Missions (drive into glowing beacon to launch!)
+    // 9 Replayable Open-World Missions (including Rural & Canyon Rally events!)
     const missions = [
       {
         id: 'm_dt_sprint',
-        name: 'Neon Street Sprint',
+        name: 'Metro Skyline Sprint',
         type: 'race',
-        district: 'Neon Downtown',
-        desc: 'Blast through 8 downtown checkpoints before time runs out!',
-        x: 3500,
-        y: 4400,
-        timeLimit: 48,
-        reward: 2200,
+        district: 'Metro Downtown',
+        desc: 'Weave through 9 downtown boulevards before time runs out!',
+        x: 8550,
+        y: 10300,
+        timeLimit: 62,
+        reward: 2400,
         checkpoints: [
-          [4150, 4150],
-          [4800, 3500],
-          [4150, 2850],
-          [3500, 2200],
-          [2850, 2850],
-          [2200, 3500],
-          [2850, 4150],
-          [3500, 4150]
+          [9600, 9800],
+          [10650, 8800],
+          [11700, 7800],
+          [10650, 6800],
+          [8550, 5800],
+          [6450, 6800],
+          [5400, 8800],
+          [6450, 10800],
+          [8550, 10800]
         ]
       },
       {
         id: 'm_apex_lap',
-        name: 'Apex Circuit Time Attack',
+        name: 'Grand Apex Time Attack',
         type: 'race',
         district: 'Pinewood Raceway',
-        desc: 'Complete a scorching hotlap around Apex Raceway!',
-        x: 3600,
-        y: 1740,
-        timeLimit: 44,
-        reward: 2800,
+        desc: 'Set a scorching hotlap around the massive Grand Apex Circuit!',
+        x: 9800,
+        y: 4050,
+        timeLimit: 64,
+        reward: 3200,
         checkpoints: [
-          [4960, 1740],
-          [5300, 1480],
-          [5240, 1020],
-          [4760, 840],
-          [4140, 960],
-          [3600, 1260],
-          [3040, 920],
-          [2560, 920],
-          [2380, 1340],
-          [2680, 1740],
-          [3600, 1740]
+          [13100, 4050],
+          [13950, 3500],
+          [13850, 2350],
+          [12700, 1750],
+          [11200, 2050],
+          [10450, 2750],
+          [9400, 2750],
+          [8650, 1850],
+          [7600, 1850],
+          [7150, 2950],
+          [7850, 4050],
+          [9800, 4050]
         ]
       },
       {
-        id: 'm_coast_run',
-        name: 'Sunset Cannonball',
+        id: 'm_clover_rally',
+        name: 'Cloverdale Dirt Stage',
         type: 'race',
-        district: 'Sunset Coast',
-        desc: 'High-speed coastal blitz from Sunset Pier up to Pinewood!',
-        x: 1480,
-        y: 3820,
-        timeLimit: 42,
-        reward: 2400,
+        district: 'Cloverdale Farmlands',
+        desc: 'Rip across rural dirt lanes — Gravel RS WRC dominates here!',
+        x: 3420,
+        y: 4080,
+        timeLimit: 54,
+        reward: 2800,
         checkpoints: [
-          [1480, 3000],
-          [1480, 2200],
-          [1480, 1450],
-          [1820, 880],
-          [2520, 720],
-          [3500, 720],
-          [3500, 1740]
+          [3950, 3600],
+          [4600, 3950],
+          [5400, 3400],
+          [5400, 1650],
+          [4850, 2250],
+          [4200, 2900],
+          [3100, 2600],
+          [3100, 4400]
         ]
       },
       {
@@ -387,19 +534,62 @@
         name: 'Redrock Dust Rally',
         type: 'race',
         district: 'Redrock Canyon',
-        desc: 'Master loose canyon dirt through 7 desert waypoints!',
-        x: 5120,
-        y: 2220,
-        timeLimit: 48,
-        reward: 2700,
+        desc: 'High-speed desert rally stage through canyons and mesas!',
+        x: 12250,
+        y: 5760,
+        timeLimit: 68,
+        reward: 3400,
         checkpoints: [
-          [5540, 2240],
-          [6240, 2720],
-          [6360, 3520],
-          [6020, 4280],
-          [6300, 5060],
-          [5700, 5780],
-          [4800, 5880]
+          [13500, 5700],
+          [15400, 6800],
+          [16250, 8500],
+          [14800, 9350],
+          [13500, 8800],
+          [13100, 10450],
+          [14600, 11700],
+          [15900, 10400]
+        ]
+      },
+      {
+        id: 'm_coast_cannonball',
+        name: 'Pacific Coast Cannonball',
+        type: 'race',
+        district: 'Sunset Coast',
+        desc: 'Full-throttle run along the entire west coast highway!',
+        x: 3100,
+        y: 12800,
+        timeLimit: 64,
+        reward: 3000,
+        checkpoints: [
+          [3100, 10800],
+          [3100, 8800],
+          [3100, 6800],
+          [3100, 4400],
+          [3100, 2600],
+          [3850, 1850],
+          [5400, 1650],
+          [6900, 2100]
+        ]
+      },
+      {
+        id: 'm_valley_stage',
+        name: 'Oakridge Gravel Blitz',
+        type: 'race',
+        district: 'Oakridge Valley',
+        desc: 'Blast through southern farmland dirt roads & expressway!',
+        x: 12150,
+        y: 13350,
+        timeLimit: 50,
+        reward: 2600,
+        checkpoints: [
+          [13200, 13200],
+          [14200, 14100],
+          [15400, 14500],
+          [15900, 12600],
+          [14600, 11700],
+          [13100, 11800],
+          [13450, 13700],
+          [13800, 15550]
         ]
       },
       {
@@ -407,143 +597,150 @@
         name: 'Harbor Drift Showdown',
         type: 'drift',
         district: 'Harbor Stunt Park',
-        desc: 'Chain slides across the Stunt Park to score 4,500 Drift Pts!',
-        x: 2800,
-        y: 5480,
-        timeLimit: 42,
+        desc: 'Use Brake while turning to chain 4,500 Drift Pts in the Stunt Park!',
+        x: 6750,
+        y: 13900,
+        timeLimit: 45,
         targetScore: 4500,
         reward: 2500
       },
       {
         id: 'm_dt_drift',
-        name: 'Midnight Drift King',
+        name: 'Midnight Boulevard Drift',
         type: 'drift',
-        district: 'Neon Downtown',
-        desc: 'Shred downtown avenues for 7,000 Drift Pts before the clock hits zero!',
-        x: 2850,
-        y: 2520,
-        timeLimit: 48,
+        district: 'Metro Downtown',
+        desc: 'Shred downtown avenues for 7,000 Drift Pts before time expires!',
+        x: 6450,
+        y: 7800,
+        timeLimit: 52,
         targetScore: 7000,
-        reward: 3400
+        reward: 3500
       },
       {
         id: 'm_harbor_smash',
         name: 'Dockyard Demolition',
         type: 'smash',
         district: 'Harbor Stunt Park',
-        desc: 'Smash 14 barrels & crates around the harbor in 40 seconds!',
-        x: 3720,
-        y: 5480,
-        timeLimit: 40,
-        targetCount: 14,
-        reward: 2400
+        desc: 'Smash 15 barrels & crates around the stunt park in 45 seconds!',
+        x: 8250,
+        y: 13900,
+        timeLimit: 45,
+        targetCount: 15,
+        reward: 2500
       }
     ];
 
-    // 18 Golden Supply Crates hidden in memorable spots across all 5 districts ($1,500 each!)
+    // 24 Hidden Golden Supply Crates ($1,500 each!)
     const collectibles = [
-      { id: 'c_pier', x: 500, y: 3500, hint: 'Tip of Sunset Pier' },
-      { id: 'c_beach_n', x: 1090, y: 1960, hint: 'North Sunset Beach' },
-      { id: 'c_beach_s', x: 1120, y: 5050, hint: 'South Sandy Cove' },
-      { id: 'c_plaza', x: 3500, y: 3340, hint: 'Central Plaza Fountain' },
-      { id: 'c_dt_nw', x: 2525, y: 2525, hint: 'Downtown NW Courtyard' },
-      { id: 'c_dt_se', x: 4475, y: 4425, hint: 'Downtown SE Alley' },
-      { id: 'c_stunt_center', x: 3200, y: 5480, hint: 'Stunt Park Center' },
-      { id: 'c_containers', x: 4480, y: 5480, hint: 'Harbor Container Maze' },
-      { id: 'c_dock_edge', x: 2680, y: 6250, hint: 'South Seawall' },
-      { id: 'c_oasis', x: 5620, y: 2860, hint: 'Redrock Oasis Shore' },
-      { id: 'c_canyon_e', x: 6560, y: 3520, hint: 'Eastern Rim Overlook' },
-      { id: 'c_canyon_s', x: 6040, y: 5560, hint: 'South Canyon Mesa' },
-      { id: 'c_canyon_n', x: 6180, y: 1850, hint: 'North Desert Pass' },
-      { id: 'c_lake', x: 1960, y: 1510, hint: 'Pinewood Lake Bank' },
-      { id: 'c_track_infield', x: 3820, y: 1480, hint: 'Apex Raceway Infield' },
-      { id: 'c_track_ne', x: 5380, y: 920, hint: 'Raceway Turn 2' },
-      { id: 'c_hills_nw', x: 1700, y: 740, hint: 'Cliffside Lookout' },
-      { id: 'c_harbor_e', x: 5080, y: 6220, hint: 'East Dock Crane' }
+      { id: 'c_pier', x: 960, y: 8800, hint: 'Tip of Sunset Pier' },
+      { id: 'c_beach_n', x: 2080, y: 4600, hint: 'North Sunset Beach' },
+      { id: 'c_beach_s', x: 2150, y: 12900, hint: 'South Sandy Cove' },
+      { id: 'c_plaza', x: 8550, y: 8560, hint: 'Metro Plaza Fountain' },
+      { id: 'c_dt_park1', x: 6975, y: 7300, hint: 'Midtown Central Park' },
+      { id: 'c_dt_park2', x: 10125, y: 10300, hint: 'Eastside Plaza Park' },
+      { id: 'c_dt_nw', x: 5925, y: 6300, hint: 'Downtown NW Courtyard' },
+      { id: 'c_dt_ne', x: 11175, y: 6300, hint: 'Financial Tower Alley' },
+      { id: 'c_dt_sw', x: 5925, y: 11300, hint: 'South Metro Loft' },
+      { id: 'c_rural_pond', x: 3820, y: 3920, hint: 'Clover Pond Shore' },
+      { id: 'c_rural_barn', x: 4550, y: 2650, hint: 'Cloverdale Red Barn' },
+      { id: 'c_rural_nw', x: 2680, y: 2150, hint: 'West Wheat Field' },
+      { id: 'c_valley_pond', x: 14600, y: 13260, hint: 'Oakridge Pond' },
+      { id: 'c_valley_farm', x: 12600, y: 14850, hint: 'South Orchard' },
+      { id: 'c_stunt_center', x: 7400, y: 13900, hint: 'Stunt Arena Center' },
+      { id: 'c_containers', x: 10300, y: 13900, hint: 'Harbor Container Maze' },
+      { id: 'c_dock_s', x: 6250, y: 16150, hint: 'South Harbor Seawall' },
+      { id: 'c_oasis', x: 14650, y: 7750, hint: 'Redrock Oasis Shore' },
+      { id: 'c_canyon_e', x: 16650, y: 8500, hint: 'Eastern Rim Overlook' },
+      { id: 'c_canyon_n', x: 15550, y: 4550, hint: 'North Desert Pass' },
+      { id: 'c_canyon_s', x: 15350, y: 11350, hint: 'South Canyon Mesa' },
+      { id: 'c_lake', x: 6350, y: 3150, hint: 'Pinewood Lake Bank' },
+      { id: 'c_track_infield', x: 10000, y: 3350, hint: 'Apex Raceway Infield' },
+      { id: 'c_track_ne', x: 13900, y: 1850, hint: 'Raceway Turn 2' }
     ];
 
-    // Helper: check if rect overlaps any road, repair shop, ramp, mission, or collectible
-    function rectIntersectsSpecial(x, y, w, h, pad = 28) {
-      // Sample corners + center + edge midpoints against roads
+    function rectIntersectsSpecial(x, y, w, h, pad = 32, allowConcretePad = false) {
       const rx1 = x - pad;
       const ry1 = y - pad;
       const rx2 = x + w + pad;
       const ry2 = y + h + pad;
-      const step = 70;
+      const step = 80;
       for (let py = ry1; py <= ry2; py += step) {
         for (let px = rx1; px <= rx2; px += step) {
-          if (isNearRoad(px, py, 24)) return true;
+          if (isNearRoad(px, py, 26)) return true;
           if (isOcean(px, py) || isInLake(px, py)) return true;
         }
       }
-      // Check pads
       for (const p of pads) {
         if (rx1 < p.x + p.w && rx2 > p.x && ry1 < p.y + p.h && ry2 > p.y) {
-          // Allow container yard buildings inside concrete pad selectively (handled separately)
-          if (p.type !== 'concrete') return true;
+          if (!(allowConcretePad && p.type === 'concrete')) return true;
         }
       }
-      // Check shops, ramps, missions, collectibles
       const cx = x + w * 0.5;
       const cy = y + h * 0.5;
-      const rad = Math.hypot(w, h) * 0.5 + pad + 45;
+      const rad = Math.hypot(w, h) * 0.5 + pad + 50;
       for (const s of repairShops) {
         if (Math.hypot(cx - s.x, cy - s.y) < rad + s.radius) return true;
       }
       for (const r of ramps) {
-        if (Math.hypot(cx - r.x, cy - r.y) < rad + 90) return true;
+        if (Math.hypot(cx - r.x, cy - r.y) < rad + 95) return true;
       }
       for (const m of missions) {
-        if (Math.hypot(cx - m.x, cy - m.y) < rad + 80) return true;
+        if (Math.hypot(cx - m.x, cy - m.y) < rad + 85) return true;
       }
       for (const c of collectibles) {
-        if (Math.hypot(cx - c.x, cy - c.y) < rad + 40) return true;
+        if (Math.hypot(cx - c.x, cy - c.y) < rad + 45) return true;
       }
       return false;
     }
 
-    // 2.5D Buildings & Solid Obstacles
+    // 2.5D Buildings with architectural window metadata!
     const buildings = [];
-    const neonColors = ['#00f5ff', '#ff2a85', '#ffbe0b', '#39ff14', '#a855f7', '#38bdf8'];
-
     function addBuilding(b) {
+      b.winSeed = Math.floor(rand() * 10000);
       buildings.push(b);
     }
 
-    // A. Downtown City Blocks (structured skyscrapers with alleyways!)
-    const blockXs = [2200, 2850, 3500, 4150];
-    const blockYs = [2200, 2850, 3500, 4150];
+    // A. DENSE METRO DOWNTOWN (6x6 City Blocks = Rich Skyline + Apartments + Office Towers!)
     const dtPalettes = [
-      { wall: '#1e293b', roof: '#334155', accent: '#00f5ff' },
-      { wall: '#27273f', roof: '#3b3b5c', accent: '#ff2a85' },
-      { wall: '#1f2d3d', roof: '#2e445c', accent: '#fbbf24' },
-      { wall: '#262638', roof: '#3f3f58', accent: '#a855f7' },
-      { wall: '#1d3538', roof: '#2a4d52', accent: '#34d399' }
+      { wall: '#1e293b', roof: '#334155', winStyle: 'glass', accent: '#38bdf8' },
+      { wall: '#283044', roof: '#3b465e', winStyle: 'office', accent: '#f472b6' },
+      { wall: '#2a2638', roof: '#3e3852', winStyle: 'apartment', accent: '#fbbf24' },
+      { wall: '#1f333a', roof: '#2d4952', winStyle: 'glass', accent: '#34d399' },
+      { wall: '#3b2d2f', roof: '#524043', winStyle: 'brick', accent: '#fb923c' },
+      { wall: '#252f3f', roof: '#37465c', winStyle: 'office', accent: '#a78bfa' }
     ];
 
-    for (let bx = 0; bx < blockXs.length; bx++) {
-      for (let by = 0; by < blockYs.length; by++) {
-        const x0 = blockXs[bx] + 125;
-        const y0 = blockYs[by] + 125;
-        const bw = 400;
-        const bh = (blockYs[by] === 4150 ? 550 : 650) - 250;
-        // Skip repair shop courtyard block частично
-        const subCols = 2;
-        const subRows = 2;
-        const cellW = (bw - 32) / subCols;
-        const cellH = (bh - 32) / subRows;
-        for (let sx = 0; sx < subCols; sx++) {
-          for (let sy = 0; sy < subRows; sy++) {
-            const x = x0 + sx * (cellW + 32) + rand() * 8;
-            const y = y0 + sy * (cellH + 32) + rand() * 8;
-            const w = cellW - 14 - rand() * 14;
-            const h = cellH - 14 - rand() * 14;
-            if (w < 80 || h < 70) continue;
-            if (rectIntersectsSpecial(x, y, w, h, 22)) continue;
+    for (let bx = 0; bx < gridX.length - 1; bx++) {
+      for (let by = 0; by < gridY.length - 1; by++) {
+        const blockX0 = gridX[bx] + 130;
+        const blockY0 = gridY[by] + 130;
+        const blockW = (gridX[bx + 1] - gridX[bx]) - 260;
+        const blockH = (gridY[by + 1] - gridY[by]) - 260;
 
+        // Place 2x2 or 3x2 buildings per city block with crisp alleys!
+        const cols = 3;
+        const rows = 2;
+        const gap = 26;
+        const cellW = (blockW - gap * (cols - 1)) / cols;
+        const cellH = (blockH - gap * (rows - 1)) / rows;
+
+        for (let cx = 0; cx < cols; cx++) {
+          for (let cy = 0; cy < rows; cy++) {
+            const x = blockX0 + cx * (cellW + gap) + rand() * 8;
+            const y = blockY0 + cy * (cellH + gap) + rand() * 8;
+            const w = cellW - 10 - rand() * 14;
+            const h = cellH - 10 - rand() * 14;
+            if (w < 95 || h < 90) continue;
+            if (rectIntersectsSpecial(x, y, w, h, 24)) continue;
+
+            const distCenter = Math.hypot(x + w * 0.5 - 8550, y + h * 0.5 - 8800);
+            const isCore = distCenter < 2200;
+            const height = Math.round(
+              (isCore ? 115 : 65) +
+              Math.max(0, 1 - distCenter / 3800) * 105 +
+              rand() * 55
+            );
             const pal = dtPalettes[Math.floor(rand() * dtPalettes.length)];
-            const distCenter = Math.hypot(x + w * 0.5 - 3500, y + h * 0.5 - 3500);
-            const height = Math.round(75 + Math.max(0, 1 - distCenter / 1800) * 95 + rand() * 45);
             addBuilding({
               x,
               y,
@@ -552,36 +749,93 @@
               height,
               wallColor: pal.wall,
               roofColor: pal.roof,
-              neon: rand() < 0.72 ? pal.accent : null,
-              style: height > 140 ? 'tower' : 'modern',
-              hasHelipad: height > 155 && rand() < 0.35
+              winStyle: pal.winStyle,
+              floors: Math.max(3, Math.min(10, Math.round(height / 24))),
+              neon: isCore && rand() < 0.45 ? pal.accent : null,
+              style: height > 155 ? 'tower' : 'city',
+              hasHelipad: height > 170 && rand() < 0.35
             });
           }
         }
       }
     }
 
-    // B. Sunset Coast Beach Resorts & Cafes
-    for (let y = 1620; y < 5400; y += 320) {
-      const x = 1660 + rand() * 160;
-      const w = 130 + rand() * 80;
-      const h = 110 + rand() * 70;
-      if (!rectIntersectsSpecial(x, y, w, h, 26)) {
+    // B. Sunset Coast Resorts, Apartments & Beachfront Shops
+    for (let y = 4500; y <= 13800; y += 390) {
+      for (const baseX of [3320, 4480]) {
+        const x = baseX + rand() * 160;
+        const w = 155 + rand() * 95;
+        const h = 135 + rand() * 90;
+        if (!rectIntersectsSpecial(x, y, w, h, 30)) {
+          const isHotel = baseX === 3320;
+          addBuilding({
+            x,
+            y,
+            w,
+            h,
+            height: isHotel ? 68 + rand() * 48 : 48 + rand() * 34,
+            wallColor: isHotel ? '#cbd5e1' : '#b8a99a',
+            roofColor: isHotel ? (rand() < 0.5 ? '#fb7185' : '#38bdf8') : '#64748b',
+            winStyle: 'apartment',
+            floors: isHotel ? 4 : 3,
+            neon: null,
+            style: 'resort'
+          });
+        }
+      }
+    }
+
+    // C. RURAL BARNS, FARMHOUSES & SILOS (Cloverdale NW & Oakridge SE!)
+    const ruralClusters = [
+      // Cloverdale NW
+      { x: 2550, y: 2480 }, { x: 3680, y: 2150 }, { x: 4460, y: 2740 },
+      { x: 4720, y: 4550 }, { x: 3520, y: 5050 }, { x: 5850, y: 2950 },
+      { x: 5820, y: 4950 }, { x: 2820, y: 3820 }, { x: 4220, y: 3220 },
+      // Oakridge Valley SE
+      { x: 12350, y: 12450 }, { x: 12450, y: 14550 }, { x: 14550, y: 12750 },
+      { x: 14850, y: 14950 }, { x: 13650, y: 12650 }, { x: 12750, y: 15150 }
+    ];
+    for (const rc of ruralClusters) {
+      // Main Red Barn or Country Farmhouse
+      const isBarn = rand() < 0.55;
+      const bw = isBarn ? 165 : 130;
+      const bh = isBarn ? 110 : 105;
+      if (!rectIntersectsSpecial(rc.x, rc.y, bw, bh, 36)) {
         addBuilding({
-          x,
-          y,
-          w,
-          h,
-          height: 44 + rand() * 36,
-          wallColor: '#e2d4c0',
-          roofColor: rand() < 0.5 ? '#ff7b7b' : '#38bdf8',
-          neon: rand() < 0.55 ? '#ffbe0b' : '#00f5ff',
-          style: 'resort'
+          x: rc.x,
+          y: rc.y,
+          w: bw,
+          h: bh,
+          height: isBarn ? 48 : 38,
+          wallColor: isBarn ? '#991b1b' : '#d6cfc2',
+          roofColor: isBarn ? '#b91c1c' : '#78350f',
+          winStyle: isBarn ? 'barn' : 'cottage',
+          floors: 2,
+          neon: null,
+          style: isBarn ? 'barn' : 'cottage'
+        });
+      }
+      // Nearby companion cottage / shed
+      const sx = rc.x + 210;
+      const sy = rc.y + 30;
+      if (!rectIntersectsSpecial(sx, sy, 95, 80, 32)) {
+        addBuilding({
+          x: sx,
+          y: sy,
+          w: 95,
+          h: 80,
+          height: 32,
+          wallColor: '#e7e5e4',
+          roofColor: '#57534e',
+          winStyle: 'cottage',
+          floors: 1,
+          neon: null,
+          style: 'cottage'
         });
       }
     }
 
-    // C. Harbor Shipping Containers (colorful drivable maze!)
+    // D. HARBOR SHIPPING CONTAINERS & WAREHOUSES
     const containerColors = [
       { wall: '#b91c1c', roof: '#ef4444' },
       { wall: '#1d4ed8', roof: '#3b82f6' },
@@ -589,113 +843,93 @@
       { wall: '#047857', roof: '#10b981' },
       { wall: '#a16207', roof: '#eab308' }
     ];
-    for (let row = 0; row < 4; row++) {
-      for (let col = 0; col < 4; col++) {
-        if ((row === 1 || row === 2) && col === 2) continue; // Leave opening for hidden crate!
-        const x = 4030 + col * 235;
-        const y = 5100 + row * 200;
-        const colSet = containerColors[(row * 4 + col) % containerColors.length];
+    for (let row = 0; row < 7; row++) {
+      for (let col = 0; col < 6; col++) {
+        if ((row === 3 || row === 4) && (col === 2 || col === 3)) continue; // Hidden crate clearing
+        const x = 9300 + col * 345;
+        const y = 12950 + row * 295;
+        const colSet = containerColors[(row * 6 + col) % containerColors.length];
         addBuilding({
           x,
           y,
-          w: 138,
-          h: 56,
-          height: 36 + ((row + col) % 2) * 24,
+          w: 195,
+          h: 72,
+          height: 38 + ((row + col) % 2) * 26,
           wallColor: colSet.wall,
           roofColor: colSet.roof,
+          winStyle: 'none',
+          floors: 0,
           neon: null,
           style: 'container'
         });
       }
     }
-    // Harbor Warehouses
     const warehouses = [
-      { x: 2040, y: 5060, w: 260, h: 150 },
-      { x: 2040, y: 5400, w: 260, h: 170 }
+      { x: 4720, y: 12750, w: 460, h: 240 },
+      { x: 4720, y: 13350, w: 460, h: 260 },
+      { x: 4720, y: 14100, w: 460, h: 240 }
     ];
     for (const wh of warehouses) {
-      if (!rectIntersectsSpecial(wh.x, wh.y, wh.w, wh.h, 16)) {
+      if (!rectIntersectsSpecial(wh.x, wh.y, wh.w, wh.h, 24)) {
         addBuilding({
           ...wh,
-          height: 62,
+          height: 64,
           wallColor: '#475569',
           roofColor: '#64748b',
-          neon: '#38bdf8',
+          winStyle: 'office',
+          floors: 2,
+          neon: null,
           style: 'warehouse'
         });
       }
     }
 
-    // D. Redrock Canyon 2.5D Mesas & Outpost Buildings
-    for (let i = 0; i < 36; i++) {
-      const x = 5020 + rand() * 1640;
-      const y = 1750 + rand() * 4150;
-      const w = 110 + rand() * 170;
-      const h = 100 + rand() * 150;
-      if (!rectIntersectsSpecial(x, y, w, h, 36)) {
+    // E. REDROCK CANYON 2.5D MESAS & DESERT OUTPOSTS
+    for (let i = 0; i < 65; i++) {
+      const x = 12250 + rand() * 4400;
+      const y = 4900 + rand() * 6800;
+      const w = 150 + rand() * 240;
+      const h = 130 + rand() * 210;
+      if (!rectIntersectsSpecial(x, y, w, h, 44)) {
         addBuilding({
           x,
           y,
           w,
           h,
-          height: 55 + rand() * 85,
+          height: 60 + rand() * 105,
           wallColor: '#9a3412',
           roofColor: '#c2410c',
+          winStyle: 'none',
+          floors: 0,
           neon: null,
           style: 'mesa'
         });
       }
     }
 
-    // E. Pinewood Raceway Grandstands & Pit Buildings
+    // F. GRAND APEX RACEWAY GRANDSTANDS & PIT GARAGES
     const grandstands = [
-      { x: 3180, y: 1875, w: 420, h: 74, height: 48, wallColor: '#334155', roofColor: '#ef4444', neon: '#f8fafc', style: 'grandstand' },
-      { x: 4050, y: 1875, w: 360, h: 74, height: 48, wallColor: '#334155', roofColor: '#3b82f6', neon: '#f8fafc', style: 'grandstand' }
+      { x: 8950, y: 4250, w: 680, h: 110, height: 56, wallColor: '#334155', roofColor: '#ef4444', winStyle: 'office', floors: 2, neon: null, style: 'grandstand' },
+      { x: 10150, y: 4250, w: 680, h: 110, height: 56, wallColor: '#334155', roofColor: '#3b82f6', winStyle: 'office', floors: 2, neon: null, style: 'grandstand' },
+      { x: 11950, y: 4250, w: 540, h: 110, height: 52, wallColor: '#334155', roofColor: '#f59e0b', winStyle: 'office', floors: 2, neon: null, style: 'grandstand' }
     ];
     for (const g of grandstands) {
-      if (!rectIntersectsSpecial(g.x, g.y, g.w, g.h, 10)) {
-        addBuilding(g);
-      }
+      if (!rectIntersectsSpecial(g.x, g.y, g.w, g.h, 14)) addBuilding(g);
     }
 
-    // Spatial hash for buildings
-    const buildingGrid = Array.from({ length: GRID_COLS * GRID_COLS }, () => []);
-    for (const b of buildings) {
-      const minC = Math.max(0, Math.floor(b.x / CELL_SIZE));
-      const maxC = Math.min(GRID_COLS - 1, Math.floor((b.x + b.w) / CELL_SIZE));
-      const minR = Math.max(0, Math.floor(b.y / CELL_SIZE));
-      const maxR = Math.min(GRID_COLS - 1, Math.floor((b.y + b.h) / CELL_SIZE));
-      for (let rr = minR; rr <= maxR; rr++) {
-        for (let cc = minC; cc <= maxC; cc++) {
-          buildingGrid[rr * GRID_COLS + cc].push(b);
-        }
-      }
-    }
+    const buildingGrid = createSpatialGrid(buildings, (b) => ({
+      x1: b.x,
+      y1: b.y,
+      x2: b.x + b.w,
+      y2: b.y + b.h
+    }));
 
     function queryBuildings(x, y, radius) {
-      const minC = Math.max(0, Math.floor((x - radius) / CELL_SIZE));
-      const maxC = Math.min(GRID_COLS - 1, Math.floor((x + radius) / CELL_SIZE));
-      const minR = Math.max(0, Math.floor((y - radius) / CELL_SIZE));
-      const maxR = Math.min(GRID_COLS - 1, Math.floor((y + radius) / CELL_SIZE));
-      const seen = new Set();
-      const out = [];
-      for (let rr = minR; rr <= maxR; rr++) {
-        for (let cc = minC; cc <= maxC; cc++) {
-          const list = buildingGrid[rr * GRID_COLS + cc];
-          for (let i = 0; i < list.length; i++) {
-            const b = list[i];
-            if (!seen.has(b)) {
-              seen.add(b);
-              out.push(b);
-            }
-          }
-        }
-      }
-      return out;
+      return querySpatialGrid(buildingGrid, x, y, radius);
     }
 
     function pointHitsBuilding(x, y, margin = 10) {
-      const nearby = queryBuildings(x, y, margin + 20);
+      const nearby = queryBuildings(x, y, margin + 25);
       for (let i = 0; i < nearby.length; i++) {
         const b = nearby[i];
         if (x >= b.x - margin && x <= b.x + b.w + margin && y >= b.y - margin && y <= b.y + b.h + margin) {
@@ -705,51 +939,98 @@
       return null;
     }
 
-    // Trees & Foliage (Palms along coast/oasis, Pines in hills, Cacti in canyon)
-    const trees = [];
-    for (let i = 0; i < 290; i++) {
-      const x = 900 + rand() * 5800;
-      const y = 520 + rand() * 5800;
-      if (isOcean(x, y) || isInLake(x, y) || isNearRoad(x, y, 28) || pointHitsBuilding(x, y, 24)) continue;
-      // Don't place trees on stunt pad or container yard
-      let onPad = false;
-      for (const p of pads) {
-        if (x >= p.x - 15 && x <= p.x + p.w + 15 && y >= p.y - 15 && y <= p.y + p.h + 15) onPad = true;
+    // PHYSICAL STREETLIGHTS along all City Boulevards, Avenues & Coast Highway!
+    // Each lamp has { x, y, armX, armY, kind } where (armX, armY) is the overhang bulb extending over the street!
+    const streetlamps = [];
+    for (const gx of gridX) {
+      const half = (gx === 5400 || gx === 8550 || gx === 11700) ? 106 : 90;
+      for (let y = 6020; y <= 11580; y += 340) {
+        // Skip right inside intersections
+        if (gridY.some((gy) => Math.abs(y - gy) < 130)) continue;
+        streetlamps.push({ x: gx - half, y, armX: gx - half + 28, armY: y, kind: 'city' });
+        streetlamps.push({ x: gx + half, y, armX: gx + half - 28, armY: y, kind: 'city' });
       }
-      if (onPad) continue;
+    }
+    for (const gy of gridY) {
+      const half = (gy === 5800 || gy === 8800 || gy === 11800) ? 106 : 90;
+      for (let x = 5620; x <= 11480; x += 360) {
+        if (gridX.some((gx) => Math.abs(x - gx) < 130)) continue;
+        streetlamps.push({ x, y: gy - half, armX: x, armY: gy - half + 28, kind: 'city' });
+        streetlamps.push({ x, y: gy + half, armX: x, armY: gy + half - 28, kind: 'city' });
+      }
+    }
+    // Sunset Coast Highway lamps
+    for (let y = 3200; y <= 14400; y += 440) {
+      if ([5800, 7800, 8800, 10800, 11800].some((gy) => Math.abs(y - gy) < 140)) continue;
+      streetlamps.push({ x: 3100 - 102, y, armX: 3100 - 76, armY: y, kind: 'coast' });
+      streetlamps.push({ x: 3100 + 102, y, armX: 3100 + 76, armY: y, kind: 'coast' });
+    }
+    // Southern Expressway lamps
+    for (let x = 5600; x <= 11500; x += 480) {
+      streetlamps.push({ x, y: 15650 - 98, armX: x, armY: 15650 - 72, kind: 'city' });
+    }
+
+    const lampGrid = createSpatialGrid(streetlamps, (l) => ({
+      x1: l.x - 100,
+      y1: l.y - 100,
+      x2: l.x + 100,
+      y2: l.y + 100
+    }));
+
+    const intersectionGrid = createSpatialGrid(intersections, (it) => ({
+      x1: it.x - 160,
+      y1: it.y - 160,
+      x2: it.x + 160,
+      y2: it.y + 160
+    }));
+
+    // TREES & FOLIAGE across the huge 18000x18000 world (Palms, Pines, Rural Oaks, Cacti!)
+    const trees = [];
+    for (let i = 0; i < 820; i++) {
+      const x = 1650 + rand() * 15100;
+      const y = 950 + rand() * 15500;
+      if (isOcean(x, y) || isInLake(x, y) || isNearRoad(x, y, 36) || pointHitsBuilding(x, y, 28)) continue;
+
+      let onConcretePad = false;
+      for (const p of pads) {
+        if (p.type !== 'park' && x >= p.x - 20 && x <= p.x + p.w + 20 && y >= p.y - 20 && y <= p.y + p.h + 20) {
+          onConcretePad = true;
+        }
+      }
+      if (onConcretePad) continue;
+
       const biome = getBiome(x, y);
       if (biome === 'harbor') continue;
-      if (biome === 'downtown' && rand() > 0.25) continue;
+      if (biome === 'downtown') {
+        // Only place trees in downtown parks or sparse avenues
+        const inPark = pads.some((p) => p.type === 'park' && x >= p.x + 25 && x <= p.x + p.w - 25 && y >= p.y + 25 && y <= p.y + p.h - 25);
+        if (!inPark && rand() > 0.12) continue;
+      }
 
       let kind = 'pine';
       if (biome === 'beach' || biome === 'coast') kind = 'palm';
-      else if (biome === 'canyon') kind = Math.hypot(x - 5620, y - 3040) < 340 ? 'palm' : 'cactus';
-      else if (biome === 'downtown') kind = 'palm';
+      else if (biome === 'canyon') kind = Math.hypot(x - 14650, y - 8050) < 480 ? 'palm' : 'cactus';
+      else if (biome === 'rural') kind = rand() < 0.65 ? 'oak' : 'pine';
+      else if (biome === 'downtown') kind = rand() < 0.5 ? 'oak' : 'palm';
 
       trees.push({
         x,
         y,
         kind,
-        radius: kind === 'cactus' ? 14 : 24 + rand() * 14,
+        radius: kind === 'cactus' ? 14 : 26 + rand() * 16,
         rot: rand() * Math.PI * 2,
-        height: kind === 'palm' ? 42 : kind === 'pine' ? 46 : 22
+        height: kind === 'palm' ? 44 : kind === 'pine' ? 48 : kind === 'oak' ? 38 : 22
       });
     }
 
-    // Streetlamps along Downtown & Sunset Coast (glow beautifully at Dusk/Night!)
-    const streetlamps = [];
-    for (const gx of gridX) {
-      for (let y = 2360; y <= 4540; y += 320) {
-        streetlamps.push({ x: gx - 98, y });
-        streetlamps.push({ x: gx + 98, y });
-      }
-    }
-    for (let y = 1700; y <= 5400; y += 360) {
-      streetlamps.push({ x: 1380, y });
-      streetlamps.push({ x: 1580, y });
-    }
+    const treeGrid = createSpatialGrid(trees, (t) => ({
+      x1: t.x - 50,
+      y1: t.y - 50,
+      x2: t.x + 50,
+      y2: t.y + 50
+    }));
 
-    // Smashable Props (barrels, crates, traffic cones, fire hydrants!)
+    // SMASHABLE PROPS (barrels, crates, cones, hydrants, rural hay bales!)
     const props = [];
     function spawnProp(x, y, kind) {
       props.push({
@@ -767,56 +1048,71 @@
       });
     }
 
-    // Stunt Park clusters (super satisfying to plow through!)
-    for (let i = 0; i < 42; i++) {
-      const px = 2500 + rand() * 1360;
-      const py = 5080 + rand() * 780;
-      if (ramps.some((r) => Math.hypot(px - r.x, py - r.y) < 110)) continue;
+    // Stunt Park clusters
+    for (let i = 0; i < 65; i++) {
+      const px = 6000 + rand() * 2850;
+      const py = 12900 + rand() * 2050;
+      if (ramps.some((r) => Math.hypot(px - r.x, py - r.y) < 120)) continue;
       spawnProp(px, py, i % 3 === 0 ? 'barrel' : i % 3 === 1 ? 'crate' : 'cone');
     }
-    // Container Yard & Harbor crates
-    for (let i = 0; i < 28; i++) {
-      const px = 3980 + rand() * 980;
-      const py = 5050 + rand() * 820;
-      if (pointHitsBuilding(px, py, 20)) continue;
+    // Harbor Container Yard props
+    for (let i = 0; i < 36; i++) {
+      const px = 9250 + rand() * 2100;
+      const py = 12850 + rand() * 2100;
+      if (pointHitsBuilding(px, py, 22)) continue;
       spawnProp(px, py, i % 2 === 0 ? 'barrel' : 'crate');
     }
-    // Downtown sidewalks (cones & hydrants)
+    // Downtown street corners (hydrants & traffic cones)
     for (const gx of gridX) {
       for (const gy of gridY) {
-        if (rand() < 0.75) spawnProp(gx + 104, gy + 104, 'hydrant');
-        if (rand() < 0.75) spawnProp(gx - 104, gy - 104, 'cone');
+        if (rand() < 0.7) spawnProp(gx + 112, gy + 112, 'hydrant');
+        if (rand() < 0.65) spawnProp(gx - 112, gy - 112, 'cone');
       }
     }
-    // Canyon barrels & Raceway cones
-    for (let i = 0; i < 36; i++) {
-      const px = 4980 + rand() * 1500;
-      const py = 2100 + rand() * 3600;
-      if (pointHitsBuilding(px, py, 20) || isInLake(px, py)) continue;
+    // Rural Hay Bales in Cloverdale & Oakridge!
+    for (const f of farmFields) {
+      for (let k = 0; k < 4; k++) {
+        const hx = f.x + 60 + rand() * (f.w - 120);
+        const hy = f.y + 60 + rand() * (f.h - 120);
+        if (!isNearRoad(hx, hy, 22) && !pointHitsBuilding(hx, hy, 22)) {
+          spawnProp(hx, hy, 'hay');
+        }
+      }
+    }
+    // Canyon barrels
+    for (let i = 0; i < 42; i++) {
+      const px = 12300 + rand() * 4100;
+      const py = 5200 + rand() * 6400;
+      if (pointHitsBuilding(px, py, 24) || isInLake(px, py)) continue;
       spawnProp(px, py, i % 2 === 0 ? 'crate' : 'barrel');
     }
 
-    // Traffic Spawn Lanes (clean axis-aligned & highway corridors)
+    // TRAFFIC LANES across Downtown, Coast Highway, Country Highways & South Expressway
     const trafficLanes = [];
     for (const gx of gridX) {
-      trafficLanes.push({ x1: gx + 38, y1: 2200, x2: gx + 38, y2: 4700 });
-      trafficLanes.push({ x1: gx - 38, y1: 4700, x2: gx - 38, y2: 2200 });
+      trafficLanes.push({ x1: gx + 40, y1: 5800, x2: gx + 40, y2: 11800 });
+      trafficLanes.push({ x1: gx - 40, y1: 11800, x2: gx - 40, y2: 5800 });
     }
     for (const gy of gridY) {
-      trafficLanes.push({ x1: 2200, y1: gy - 38, x2: 4800, y2: gy - 38 });
-      trafficLanes.push({ x1: 4800, y1: gy + 38, x2: 2200, y2: gy + 38 });
+      trafficLanes.push({ x1: 5400, y1: gy - 40, x2: 11700, y2: gy - 40 });
+      trafficLanes.push({ x1: 11700, y1: gy + 40, x2: 5400, y2: gy + 40 });
     }
-    // Sunset Coast Blvd lanes
-    trafficLanes.push({ x1: 1518, y1: 1550, x2: 1518, y2: 5550 });
-    trafficLanes.push({ x1: 1442, y1: 5550, x2: 1442, y2: 1550 });
-    // Harbor South Highway lanes
-    trafficLanes.push({ x1: 2450, y1: 6042, x2: 4800, y2: 6042 });
-    trafficLanes.push({ x1: 4800, y1: 6118, x2: 2450, y2: 6118 });
-    // Apex Raceway straight lanes
-    trafficLanes.push({ x1: 2700, y1: 1705, x2: 4920, y2: 1705 });
+    // Sunset Coast Highway
+    trafficLanes.push({ x1: 3142, y1: 2700, x2: 3142, y2: 14800 });
+    trafficLanes.push({ x1: 3058, y1: 14800, x2: 3058, y2: 2700 });
+    // Coast-Downtown connectors
+    for (const gy of [5800, 8800, 11800]) {
+      trafficLanes.push({ x1: 3100, y1: gy - 40, x2: 5400, y2: gy - 40 });
+      trafficLanes.push({ x1: 5400, y1: gy + 40, x2: 3100, y2: gy + 40 });
+    }
+    // South Expressway
+    trafficLanes.push({ x1: 5400, y1: 15610, x2: 13700, y2: 15610 });
+    trafficLanes.push({ x1: 13700, y1: 15690, x2: 5400, y2: 15690 });
+    // Rural north highway
+    trafficLanes.push({ x1: 5440, y1: 1700, x2: 5440, y2: 5800 });
+    trafficLanes.push({ x1: 5360, y1: 5800, x2: 5360, y2: 1700 });
 
-    // Fountain obstacle at Central Plaza
-    const fountain = { x: 3500, y: 3500, radius: 68 };
+    const fountain = { x: 8550, y: 8800, radius: 78 };
 
     return {
       WORLD_SIZE,
@@ -824,7 +1120,9 @@
       districts,
       roads,
       racewayPts,
+      intersections,
       pads,
+      farmFields,
       lakes,
       fountain,
       buildings,
@@ -846,6 +1144,9 @@
       getSurface,
       isNearRoad,
       queryBuildings,
+      queryTrees: (x, y, r) => querySpatialGrid(treeGrid, x, y, r),
+      queryLamps: (x, y, r) => querySpatialGrid(lampGrid, x, y, r),
+      queryIntersections: (x, y, r) => querySpatialGrid(intersectionGrid, x, y, r),
       pointHitsBuilding
     };
   }
