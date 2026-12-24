@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#070b14" />
-  <title>Overdrive Bay — Open World</title>
+  <title>Overdrive Bay — Open World &amp; Infinite Highway</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -13,32 +13,44 @@
   <!-- Title Screen Overlay -->
   <div id="titleOverlay" class="overlay visible">
     <div class="title-card">
-      <div class="title-badge">OPEN WORLD v1.1.2</div>
+      <div class="title-badge">OVERDRIVE BAY v1.2</div>
       <h1 class="title-logo">OVERDRIVE <span>BAY</span></h1>
-      <p class="title-sub">3x Expanded Island • Metro City &amp; Rural Farmlands • 7 Cars incl. Rally WRC</p>
+      <p class="title-sub">Open World Sandbox • Infinite Highway (7 Biomes + Snow) • Up to 2,000 KM/H</p>
       <div class="title-actions">
-        <button id="btnPlay" class="btn-primary">PLAY</button>
+        <button id="btnPlay" class="btn-primary">OPEN WORLD</button>
+        <button id="btnPlayHighway" class="btn-accent">INFINITE HIGHWAY</button>
         <button id="btnTitleGarage" class="btn-secondary">GARAGE</button>
       </div>
-      <div class="title-hint">Press Brake while turning at speed to drift • Tap minimap for Full Map &amp; Fast Travel</div>
+      <div class="title-hint">Press Brake while turning at speed to drift • Uses your equipped Garage car in both modes</div>
     </div>
   </div>
 
   <!-- Live Driving HUD -->
   <div id="hud" class="hud hidden">
-    <!-- Top Left: Minimap + Cash/District -->
+    <!-- Top Left: Open World Minimap OR Highway Telemetry + Cash -->
     <div class="hud-top-left">
       <button id="minimapBtn" class="minimap-wrap" aria-label="Open Full World Map">
         <canvas id="minimapCanvas" width="128" height="128"></canvas>
         <span class="minimap-tag">MAP</span>
       </button>
+
+      <div id="highwayCard" class="highway-card hidden">
+        <div class="hw-card-top">
+          <span class="hw-mode-tag">HIGHWAY</span>
+          <span id="hwDist" class="hw-dist">0.0 km</span>
+        </div>
+        <div id="hwBiomeName" class="hw-biome-name">METRO CITY</div>
+        <div id="hwCapLabel" class="hw-cap-label">CAP 450 KM/H • TRAFFIC 70%</div>
+        <div id="hwStreak" class="hw-streak hidden">NEAR MISS x2</div>
+      </div>
+
       <div class="hud-status-col">
         <div class="stat-pill cash-pill">
           <span class="pill-icon">$</span>
           <span id="hudCash">1,200</span>
         </div>
         <div class="stat-pill district-pill" id="hudDistrict">METRO DOWNTOWN</div>
-        <div class="stat-pill crates-pill">
+        <div class="stat-pill crates-pill" id="hudCratesPill">
           <span>★</span>
           <span id="hudCrates">0/24</span>
         </div>
@@ -77,6 +89,7 @@
 
     <!-- Top Right: Clean Minimal Utility Buttons -->
     <div class="hud-top-right">
+      <button id="btnHighwaySetup" class="icon-btn hidden" title="Highway Setup">🛣️<span>HIGHWAY</span></button>
       <button id="btnHudGarage" class="icon-btn" title="Garage">🚗<span>GARAGE</span></button>
       <button id="btnTimeCycle" class="icon-btn" title="Time of Day"><span id="timeIcon">⏱️</span><span id="timeLabel">CYCLE</span></button>
       <button id="btnHorn" class="icon-btn" title="Horn / Siren">📣<span>HORN</span></button>
@@ -115,7 +128,7 @@
       </div>
     </div>
 
-    <!-- Bottom Right: Simple Minimal Pedals (Brake + Gas + Nitro — Brake while turning initiates Drift!) -->
+    <!-- Bottom Right: Simple Minimal Pedals -->
     <div class="controls-right">
       <div class="right-top-row">
         <div id="btnNitro" class="ctrl-btn nitro-btn">NITRO</div>
@@ -123,6 +136,55 @@
       <div class="right-bottom-row">
         <div id="btnBrake" class="ctrl-btn pedal-btn">BRAKE</div>
         <div id="btnGas" class="ctrl-btn pedal-btn gas-btn">GAS</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Infinite Highway Setup / Live Sliders Modal -->
+  <div id="highwayModal" class="modal hidden">
+    <div class="modal-sheet highway-sheet">
+      <div class="modal-header">
+        <div>
+          <h2>INFINITE HIGHWAY</h2>
+          <div class="modal-sub">Equipped car: <strong id="hwCarBadge" style="color:#38bdf8">Kuro RS</strong> • Adjust biomes, traffic &amp; top speed anytime</div>
+        </div>
+        <div class="modal-header-right">
+          <button id="btnHwCancel" class="btn-secondary small-btn">BACK</button>
+          <button id="btnLaunchHighway" class="btn-close">DRIVE ▸</button>
+        </div>
+      </div>
+      <div class="highway-body">
+        <div>
+          <div class="swatch-section-title">BIOME SELECTION</div>
+          <div id="hwBiomeGrid" class="biome-grid"></div>
+        </div>
+        <div class="sliders-col">
+          <div class="slider-box">
+            <div class="slider-head">
+              <span>Traffic Density</span>
+              <strong id="valTraffic">70%</strong>
+            </div>
+            <input id="sliderTraffic" type="range" min="0" max="200" step="10" value="70" />
+            <div class="slider-hints"><span>0% Empty</span><span>100% Busy</span><span>200% Chaos</span></div>
+          </div>
+
+          <div class="slider-box">
+            <div class="slider-head">
+              <span>Top Speed Limit</span>
+              <strong id="valTopSpeed">450 km/h</strong>
+            </div>
+            <input id="sliderTopSpeed" type="range" min="200" max="2000" step="50" value="450" />
+            <div class="preset-row">
+              <button class="preset-chip" data-speed="stock">Stock</button>
+              <button class="preset-chip" data-speed="500">500</button>
+              <button class="preset-chip" data-speed="1000">1000</button>
+              <button class="preset-chip" data-speed="1500">1500</button>
+              <button class="preset-chip" data-speed="2000">2000 km/h</button>
+            </div>
+          </div>
+
+          <div class="hw-tip">Faster speeds automatically slow steering acceleration for smooth, stable lane changes at 1,000–2,000 km/h.</div>
+        </div>
       </div>
     </div>
   </div>
@@ -183,12 +245,16 @@
       <div class="modal-header">
         <div>
           <h2>MENU &amp; SETTINGS</h2>
-          <div class="modal-sub">Controls, police toggle &amp; island records</div>
+          <div class="modal-sub">Switch modes, tune controls &amp; view records</div>
         </div>
         <button id="btnResume" class="btn-close">RESUME ✕</button>
       </div>
       <div class="pause-grid">
         <div class="setting-group">
+          <div class="setting-row">
+            <span>Game Mode</span>
+            <button id="btnSwitchMode" class="toggle-btn on">INFINITE HIGHWAY</button>
+          </div>
           <div class="setting-row">
             <span>Steering Controls</span>
             <button id="optControlMode" class="toggle-btn">Buttons</button>
@@ -206,12 +272,12 @@
             <button id="optChill" class="toggle-btn">OFF</button>
           </div>
           <div class="setting-row">
-            <span>Unstuck / Repair Car</span>
-            <button id="btnRespawnRoad" class="toggle-btn">RESET TO ROAD</button>
+            <span>Unstuck / Reset Car</span>
+            <button id="btnRespawnRoad" class="toggle-btn">RESET</button>
           </div>
         </div>
         <div class="stats-card">
-          <div class="map-section-title">ISLAND RECORDS</div>
+          <div class="map-section-title">ISLAND &amp; HIGHWAY RECORDS</div>
           <div id="recordsList" class="records-list"></div>
         </div>
       </div>
@@ -223,6 +289,7 @@
   <script src="js/world.js"></script>
   <script src="js/entities.js"></script>
   <script src="js/renderer.js"></script>
+  <script src="js/highway.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

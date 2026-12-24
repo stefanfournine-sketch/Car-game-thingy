@@ -132,6 +132,73 @@ html, body {
   transform: scale(0.96);
 }
 
+.btn-accent {
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 12px;
+  padding: 12px 22px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  color: #e0f2fe;
+  background: rgba(14, 116, 144, 0.72);
+  cursor: pointer;
+}
+
+.btn-accent:active {
+  transform: scale(0.96);
+}
+
+/* Highway HUD Card */
+.highway-card {
+  background: rgba(12, 18, 28, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 11px;
+  padding: 6px 10px;
+  min-width: 146px;
+}
+
+.hw-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.hw-mode-tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  color: #38bdf8;
+}
+
+.hw-dist {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-biome-name {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.hw-cap-label {
+  margin-top: 1px;
+  font-size: 9px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.hw-streak {
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #38bdf8;
+}
+
 /* HUD Container */
 .hud {
   position: fixed;
@@ -990,6 +1057,111 @@ html, body {
 
 .record-row strong {
   color: #ffffff;
+}
+
+/* Infinite Highway Setup Modal */
+.highway-body {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 14px;
+  padding: 12px 14px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.biome-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.biome-chip {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 7px 9px;
+  background: rgba(30, 41, 59, 0.55);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.biome-chip.active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.22);
+  color: #ffffff;
+}
+
+.sliders-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slider-box {
+  background: rgba(30, 41, 59, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.slider-head strong {
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+}
+
+.modal input[type="range"] {
+  width: 100%;
+  height: 24px;
+  accent-color: #38bdf8;
+  touch-action: pan-x;
+  cursor: pointer;
+}
+
+.slider-hints {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9.5px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.preset-row {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.preset-chip {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: rgba(15, 23, 42, 0.8);
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.preset-chip.active {
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+
+.hw-tip {
+  font-size: 10.5px;
+  color: #94a3b8;
+  line-height: 1.35;
 }
 
 /* Compact screen tweaks */

@@ -222,7 +222,10 @@
         sound: true,
         haptics: true,
         timeMode: 'cycle',
-        chillMode: false
+        chillMode: false,
+        highwayBiome: 'auto',
+        highwayTraffic: 70,
+        highwayTopSpeed: 450
       }
     };
   }
