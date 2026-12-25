@@ -219,6 +219,7 @@
       escapes: 0,
       settings: {
         controlMode: 'buttons',
+        gasMode: 'hold',
         sound: true,
         haptics: true,
         timeMode: 'cycle',

@@ -78,6 +78,7 @@
     steerPointerId: null,
     joySteer: 0,
     joyPointerId: null,
+    gasToggled: false,
     gasPointers: new Set(),
     brakePointers: new Set(),
     nitroPointers: new Set()
@@ -146,6 +147,7 @@
     pauseModal: document.getElementById('pauseModal'),
     btnSwitchMode: document.getElementById('btnSwitchMode'),
     optControlMode: document.getElementById('optControlMode'),
+    optGasMode: document.getElementById('optGasMode'),
     optSound: document.getElementById('optSound'),
     optHaptics: document.getElementById('optHaptics'),
     optChill: document.getElementById('optChill'),
@@ -260,17 +262,25 @@
     }
   }
 
+  function updateGasButtonVisual() {
+    const isToggle = state.save.settings.gasMode === 'toggle';
+    const active = isToggle ? touchState.gasToggled : touchState.gasPointers.size > 0;
+    el.btnGas.classList.toggle('active', active);
+    el.btnGas.textContent = isToggle && touchState.gasToggled ? 'GAS ON' : 'GAS';
+  }
+
   function clearAllInputs() {
     touchState.steer = 0;
     touchState.steerPointerId = null;
     touchState.joySteer = 0;
     touchState.joyPointerId = null;
+    touchState.gasToggled = false;
     touchState.gasPointers.clear();
     touchState.brakePointers.clear();
     touchState.nitroPointers.clear();
     el.btnLeft.classList.remove('active');
     el.btnRight.classList.remove('active');
-    el.btnGas.classList.remove('active');
+    updateGasButtonVisual();
     el.btnBrake.classList.remove('active');
     el.btnNitro.classList.remove('active');
     el.joystickKnob.style.transform = 'translate(0px, 0px)';
@@ -293,7 +303,28 @@
     domEl.addEventListener('pointercancel', end);
   }
 
-  wireHoldButton(el.btnGas, touchState.gasPointers);
+  el.btnGas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    Audio.init();
+    if (state.save.settings.gasMode === 'toggle') {
+      touchState.gasToggled = !touchState.gasToggled;
+      haptic(15);
+      updateGasButtonVisual();
+    } else {
+      el.btnGas.setPointerCapture(e.pointerId);
+      touchState.gasPointers.add(e.pointerId);
+      updateGasButtonVisual();
+    }
+  });
+  const endGas = (e) => {
+    touchState.gasPointers.delete(e.pointerId);
+    if (state.save.settings.gasMode !== 'toggle') {
+      updateGasButtonVisual();
+    }
+  };
+  el.btnGas.addEventListener('pointerup', endGas);
+  el.btnGas.addEventListener('pointercancel', endGas);
+
   wireHoldButton(el.btnBrake, touchState.brakePointers);
   wireHoldButton(el.btnNitro, touchState.nitroPointers);
 
@@ -596,6 +627,14 @@
     Cars.saveGame(state.save);
   });
 
+  el.optGasMode.addEventListener('click', () => {
+    state.save.settings.gasMode = state.save.settings.gasMode === 'toggle' ? 'hold' : 'toggle';
+    touchState.gasToggled = false;
+    updateGasButtonVisual();
+    renderPauseModal();
+    Cars.saveGame(state.save);
+  });
+
   el.optSound.addEventListener('click', () => {
     state.save.settings.sound = !state.save.settings.sound;
     Audio.setEnabled(state.save.settings.sound);
@@ -861,6 +900,9 @@
   function renderPauseModal() {
     applyControlVisibility();
     el.btnSwitchMode.textContent = state.playMode === 'openworld' ? 'INFINITE HIGHWAY' : 'OPEN WORLD';
+    const isGasToggle = state.save.settings.gasMode === 'toggle';
+    el.optGasMode.textContent = isGasToggle ? 'Toggle' : 'Hold';
+    el.optGasMode.classList.toggle('on', isGasToggle);
     el.optSound.textContent = state.save.settings.sound ? 'ON' : 'OFF';
     el.optSound.classList.toggle('on', state.save.settings.sound);
     el.optHaptics.textContent = state.save.settings.haptics ? 'ON' : 'OFF';
@@ -1171,9 +1213,20 @@
       const kbNitro = !!(keys['ShiftLeft'] || keys['ShiftRight'] || keys['KeyN']);
 
       const isJoy = state.save.settings.controlMode === 'joystick';
+      const isGasToggle = state.save.settings.gasMode === 'toggle';
+      const brakeVal = Math.max(touchState.brakePointers.size > 0 ? 1 : 0, kbBrake);
+      const activeSpeedKmh = state.playMode === 'highway' ? highway.player.speedKmh : player.speedKmh;
+      if (isGasToggle && touchState.gasToggled && brakeVal > 0 && activeSpeedKmh < 12) {
+        touchState.gasToggled = false;
+        updateGasButtonVisual();
+      }
+      const touchGas = isGasToggle
+        ? (touchState.gasToggled && brakeVal === 0 ? 1 : 0)
+        : (touchState.gasPointers.size > 0 ? 1 : 0);
+
       input.steer = Ent.clamp((isJoy ? touchState.joySteer : touchState.steer) + kbSteer, -1, 1);
-      input.gas = Math.max(touchState.gasPointers.size > 0 ? 1 : 0, kbGas);
-      input.brake = Math.max(touchState.brakePointers.size > 0 ? 1 : 0, kbBrake);
+      input.gas = Math.max(touchGas, kbGas);
+      input.brake = brakeVal;
       input.drift = kbDrift;
       input.nitro = touchState.nitroPointers.size > 0 || kbNitro;
 
