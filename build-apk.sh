@@ -35,8 +35,8 @@ echo "==> Linking resources & assets..."
   -A "${BUILD_DIR}/assets" \
   --min-sdk-version 24 \
   --target-sdk-version 35 \
-  --version-code 5 \
-  --version-name "1.2.0" \
+  --version-code 6 \
+  --version-name "1.2.1" \
   "${BUILD_DIR}/res_compiled/resources.zip"
 
 echo "==> Compiling Java sources..."
@@ -70,7 +70,7 @@ else
     -dname "CN=Overdrive Bay, OU=Games, O=CarGameThingy, L=Bay, ST=CA, C=US" >/dev/null 2>&1
 fi
 
-OUT_APK="${DIST_DIR}/OverdriveBay-v1.2.0.apk"
+OUT_APK="${DIST_DIR}/OverdriveBay-v1.2.1.apk"
 echo "==> Signing APK..."
 "${APKSIGNER}" sign \
   --ks "${KEYSTORE}" \

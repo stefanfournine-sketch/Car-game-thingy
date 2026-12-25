@@ -459,7 +459,7 @@
       let val;
       if (chip.dataset.speed === 'stock') {
         const stockKmh = Math.round(Cars.getEffectiveCarStats(state.save.selectedCar, state.save).maxSpeed * 0.36);
-        val = Math.max(200, Math.min(2000, Math.round(stockKmh / 50) * 50));
+        val = Math.max(50, Math.min(2000, Math.round(stockKmh / 50) * 50));
       } else {
         val = parseInt(chip.dataset.speed, 10);
       }

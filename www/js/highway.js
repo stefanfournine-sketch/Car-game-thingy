@@ -122,7 +122,7 @@
         if (this.trafficDensity === 0) this.traffic.length = 0;
       }
       if (opts.topSpeedKmh !== undefined) {
-        this.topSpeedKmh = Ent.clamp(opts.topSpeedKmh, 200, 2000);
+        this.topSpeedKmh = Ent.clamp(opts.topSpeedKmh, 50, 2000);
       }
     }
 
@@ -142,12 +142,13 @@
       p.x = 47.5;
       p.y = 0;
       p.vx = 0;
-      p.vy = -120;
+      const startSpd = Math.min(120, this.topSpeedKmh / 0.36);
+      p.vy = -startSpd;
       p.angle = -Math.PI / 2;
       p.steerRamp = 0;
       p.steerVisual = 0;
-      p.speed = 120;
-      p.speedKmh = Math.round(120 * 0.36);
+      p.speed = startSpd;
+      p.speedKmh = Math.round(startSpd * 0.36);
       p.invulnTimer = 1.0;
       p.prevRearL = null;
       p.prevRearR = null;
