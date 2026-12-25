@@ -548,26 +548,27 @@
 
       const curKmh = p.speedKmh;
 
-      // Speed-scaled steering ramp:
-      // The faster you go, the slower steering ramps up & the gentler max steering sensitivity becomes!
-      // At 0-200 km/h: ~0.30s to full lock; at 1000 km/h: ~0.85s; at 2000 km/h: ~1.40s!
-      const rampDuration = 0.30 + Ent.clamp(curKmh / 1800, 0, 1.15);
+      // Speed-scaled steering:
+      // Below 320 km/h (50..320 km/h): full crisp, snappy steering (~0.28s ramp, zero damping!).
+      // Above 320 km/h: smoothly slows ramp & tapers turn sensitivity so 600..2000 km/h stays rock-steady!
+      const excessKmh = Math.max(0, curKmh - 320);
+      const rampDuration = 0.28 + Ent.clamp(excessKmh / 1600, 0, 1.05);
       const rampRate = 1.0 / rampDuration;
       if (Math.abs(steerInput) > 0.04) {
         const diff = steerInput - p.steerRamp;
         const crossingZero = (p.steerRamp !== 0 && Math.sign(steerInput) !== Math.sign(p.steerRamp));
-        const step = (crossingZero ? rampRate * 2.2 : rampRate) * dt;
+        const step = (crossingZero ? rampRate * 2.4 : rampRate) * dt;
         if (Math.abs(diff) <= step) p.steerRamp = steerInput;
         else p.steerRamp += Math.sign(diff) * step;
       } else {
-        const centerRate = 5.6 / (1 + curKmh / 1400);
+        const centerRate = 6.2 / (1 + excessKmh / 1500);
         const step = centerRate * dt;
         if (Math.abs(p.steerRamp) <= step) p.steerRamp = 0;
         else p.steerRamp -= Math.sign(p.steerRamp) * step;
       }
 
       const absRamp = Math.abs(p.steerRamp);
-      const curvedSteer = Math.sign(p.steerRamp) * (0.28 * absRamp + 0.72 * absRamp * absRamp);
+      const curvedSteer = Math.sign(p.steerRamp) * (0.40 * absRamp + 0.60 * absRamp * absRamp);
       p.steerVisual = p.steerRamp;
 
       const cos = Math.cos(p.angle);
@@ -575,7 +576,7 @@
       let forwardSpeed = p.vx * cos + p.vy * sin;
       let lateralSpeed = -p.vx * sin + p.vy * cos;
 
-      // Scale top speed & acceleration smoothly to match the Top Speed Slider (200..2000 km/h!)
+      // Scale top speed & acceleration smoothly to match the Top Speed Slider (50..2000 km/h!)
       const sliderMaxPx = this.topSpeedKmh / 0.36;
       const effectiveMaxSpd = sliderMaxPx * (wantNitro ? 1.18 : 1.0);
       const speedRatioToStock = Math.max(1.0, sliderMaxPx / s.maxSpeed);
@@ -615,23 +616,22 @@
       forwardSpeed -= forwardSpeed * drag * dt;
       forwardSpeed = Ent.clamp(forwardSpeed, -220, effectiveMaxSpd);
 
-      // Speed-scaled heading turn rate: slower, smoother lane changes at 500..2000 km/h!
+      // Full crisp turn rate up to 320 km/h; smoothly damped above 320 km/h for 500..2000 km/h stability!
       const absF = Math.abs(forwardSpeed);
       if (absF > 8) {
-        const speedFactor = Ent.clamp(absF / 150, 0.25, 1.0);
-        // Stronger high-speed damping so steering feels rock-solid even at 2000 km/h!
-        const highSpeedDamp = 1.0 / (1.0 + curKmh / 340);
+        const speedFactor = Ent.clamp(absF / 95, 0.45, 1.0);
+        const highSpeedDamp = 1.0 / (1.0 + excessKmh / 480);
         const dir = forwardSpeed >= -5 ? 1 : -1;
         const driftBoost = handbrake ? 1.25 : 1.0;
         p.angle += curvedSteer * s.turnRate * speedFactor * highSpeedDamp * driftBoost * dir * dt;
       }
 
-      // Gentle self-alignment toward North (-PI/2) at high speed when not steering, plus safe max highway angle clamp!
+      // Gentle self-alignment toward North (-PI/2) when steering is released, plus safe max highway angle clamp!
       const north = -Math.PI / 2;
       let relAngle = Ent.normalizeAngle(p.angle - north);
-      const maxRelAngle = Math.max(0.16, 0.85 / (1.0 + curKmh / 420));
-      if (Math.abs(steerInput) < 0.05 && forwardSpeed > 180) {
-        relAngle *= Math.exp(-(2.4 + curKmh / 500) * dt);
+      const maxRelAngle = Math.max(0.16, 0.88 / (1.0 + excessKmh / 520));
+      if (Math.abs(steerInput) < 0.05 && forwardSpeed > 150) {
+        relAngle *= Math.exp(-(2.4 + excessKmh / 450) * dt);
       }
       relAngle = Ent.clamp(relAngle, -maxRelAngle, maxRelAngle);
       p.angle = north + relAngle;
