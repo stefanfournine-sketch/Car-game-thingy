@@ -1242,6 +1242,7 @@
       const shadeDark =
         b.style === 'mesa' ? '#7c2d12' :
         b.style === 'barn' ? '#7f1d1d' :
+        b.style === 'cabin' ? '#4a2e16' :
         b.style === 'cottage' ? '#a8a29e' :
         b.style === 'resort' ? '#94a3b8' : '#111827';
       const shadeMid = b.wallColor;
@@ -1269,9 +1270,9 @@
       } else if (b.style === 'mesa') {
         ctx.fillStyle = '#ea580c';
         ctx.fillRect(rx1 + rw * 0.14, ry1 + rh * 0.14, rw * 0.72, rh * 0.72);
-      } else if (b.style === 'barn' || b.style === 'cottage') {
-        // Pitched ridge line down center of rural roof!
-        ctx.strokeStyle = b.style === 'barn' ? '#f8fafc' : 'rgba(255,255,255,0.28)';
+      } else if (b.style === 'barn' || b.style === 'cottage' || b.style === 'cabin') {
+        // Pitched ridge line down center of rural / snow cabin roof!
+        ctx.strokeStyle = b.style === 'barn' ? '#f8fafc' : b.style === 'cabin' ? '#cbd5e1' : 'rgba(255,255,255,0.28)';
         ctx.lineWidth = 3;
         ctx.beginPath();
         if (rw >= rh) {

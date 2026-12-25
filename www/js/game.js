@@ -1,10 +1,11 @@
-// Overdrive Bay v1.1 — Main Game Controller (Brake-to-Drift, 3x World, Rally Garage Stats)
+// Overdrive Bay v1.2 — Main Game Controller (Open World + Infinite Highway Mode)
 (function () {
   const Cars = window.OverdriveCars;
   const Audio = window.OverdriveAudio;
   const WorldMod = window.OverdriveWorld;
   const Ent = window.OverdriveEntities;
   const Rend = window.OverdriveRenderer;
+  const HighwayMod = window.OverdriveHighway;
 
   function haptic(ms) {
     try {
@@ -26,27 +27,28 @@
   const canvas = document.getElementById('gameCanvas');
   const minimapCanvas = document.getElementById('minimapCanvas');
   const renderer = new Rend.WorldRenderer(canvas, minimapCanvas, world);
+  const highway = new HighwayMod.InfiniteHighway(renderer);
 
   const spawn = world.districts[0].fastTravel;
-  const player = new Ent.PlayerCar(
-    Cars.getEffectiveCarStats(save.selectedCar, save),
-    spawn.x,
-    spawn.y,
-    spawn.angle
-  );
+  const initialStats = Cars.getEffectiveCarStats(save.selectedCar, save);
+  const player = new Ent.PlayerCar(initialStats, spawn.x, spawn.y, spawn.angle);
+  highway.syncCarStats(initialStats);
 
   const fx = new Ent.EffectsManager();
   const traffic = new Ent.TrafficManager(world);
 
   const state = {
-    mode: 'title',
+    mode: 'title',            // 'title' | 'playing' | 'garage' | 'map' | 'paused' | 'highway_setup'
     prevMode: 'title',
+    playMode: 'openworld',    // 'openworld' | 'highway'
+    highwayActiveRun: false,
     world,
+    highway,
     save,
     player,
     fx,
     traffic,
-    timeOfDay: 0.49, // Start at sunset so streetlights & glowing building windows shine immediately!
+    timeOfDay: 0.49,
     heat: 0,
     heatCrimeScore: 0,
     cooldownTimer: 0,
@@ -76,6 +78,7 @@
     steerPointerId: null,
     joySteer: 0,
     joyPointerId: null,
+    gasToggled: false,
     gasPointers: new Set(),
     brakePointers: new Set(),
     nitroPointers: new Set()
@@ -84,8 +87,16 @@
   const el = {
     titleOverlay: document.getElementById('titleOverlay'),
     hud: document.getElementById('hud'),
+    minimapBtn: document.getElementById('minimapBtn'),
+    highwayCard: document.getElementById('highwayCard'),
+    hwDist: document.getElementById('hwDist'),
+    hwBiomeName: document.getElementById('hwBiomeName'),
+    hwCapLabel: document.getElementById('hwCapLabel'),
+    hwStreak: document.getElementById('hwStreak'),
+    btnHighwaySetup: document.getElementById('btnHighwaySetup'),
     hudCash: document.getElementById('hudCash'),
     hudDistrict: document.getElementById('hudDistrict'),
+    hudCratesPill: document.getElementById('hudCratesPill'),
     hudCrates: document.getElementById('hudCrates'),
     hudSpeed: document.getElementById('hudSpeed'),
     hpBar: document.getElementById('hpBar'),
@@ -119,6 +130,13 @@
     btnGas: document.getElementById('btnGas'),
     btnBrake: document.getElementById('btnBrake'),
     btnNitro: document.getElementById('btnNitro'),
+    highwayModal: document.getElementById('highwayModal'),
+    hwCarBadge: document.getElementById('hwCarBadge'),
+    hwBiomeGrid: document.getElementById('hwBiomeGrid'),
+    sliderTraffic: document.getElementById('sliderTraffic'),
+    valTraffic: document.getElementById('valTraffic'),
+    sliderTopSpeed: document.getElementById('sliderTopSpeed'),
+    valTopSpeed: document.getElementById('valTopSpeed'),
     garageModal: document.getElementById('garageModal'),
     garageCash: document.getElementById('garageCash'),
     garageCarList: document.getElementById('garageCarList'),
@@ -127,7 +145,9 @@
     fullMapCanvas: document.getElementById('fullMapCanvas'),
     fastTravelList: document.getElementById('fastTravelList'),
     pauseModal: document.getElementById('pauseModal'),
+    btnSwitchMode: document.getElementById('btnSwitchMode'),
     optControlMode: document.getElementById('optControlMode'),
+    optGasMode: document.getElementById('optGasMode'),
     optSound: document.getElementById('optSound'),
     optHaptics: document.getElementById('optHaptics'),
     optChill: document.getElementById('optChill'),
@@ -149,7 +169,7 @@
   }
 
   function addHeat(points) {
-    if (state.save.settings.chillMode) return;
+    if (state.save.settings.chillMode || state.playMode === 'highway') return;
     state.heatCrimeScore += points;
     const newHeat = Math.min(5, Math.floor(state.heatCrimeScore / 100));
     if (newHeat > state.heat) {
@@ -166,6 +186,27 @@
     state.cooldownTimer = 0;
     state.bustedTimer = 0;
     traffic.clearPolice();
+  }
+
+  function syncEquippedCarToBothModes() {
+    const newStats = Cars.getEffectiveCarStats(state.save.selectedCar, state.save);
+    player.applyStats(newStats);
+    player.repairFull();
+    highway.syncCarStats(newStats);
+  }
+
+  function syncPlayModeHud() {
+    const isHw = state.playMode === 'highway';
+    el.minimapBtn.classList.toggle('hidden', isHw);
+    el.hudDistrict.classList.toggle('hidden', isHw);
+    el.hudCratesPill.classList.toggle('hidden', isHw);
+    el.highwayCard.classList.toggle('hidden', !isHw);
+    el.btnHighwaySetup.classList.toggle('hidden', !isHw);
+    if (isHw) {
+      el.heatWrap.classList.add('hidden');
+      el.missionHud.classList.add('hidden');
+      el.driftBadge.classList.add('hidden');
+    }
   }
 
   function applyControlVisibility() {
@@ -198,6 +239,7 @@
 
     el.titleOverlay.classList.toggle('hidden', newMode !== 'title');
     el.hud.classList.toggle('hidden', newMode !== 'playing');
+    el.highwayModal.classList.toggle('hidden', newMode !== 'highway_setup');
     el.garageModal.classList.toggle('hidden', newMode !== 'garage');
     el.mapModal.classList.toggle('hidden', newMode !== 'map');
     el.pauseModal.classList.toggle('hidden', newMode !== 'paused');
@@ -206,7 +248,11 @@
     Audio.setPaused(paused);
     if (paused) clearAllInputs();
 
-    if (newMode === 'garage') {
+    if (newMode === 'playing') {
+      syncPlayModeHud();
+    } else if (newMode === 'highway_setup') {
+      renderHighwayModal();
+    } else if (newMode === 'garage') {
       state.garagePreviewCarId = state.save.selectedCar;
       renderGarage();
     } else if (newMode === 'map') {
@@ -216,17 +262,25 @@
     }
   }
 
+  function updateGasButtonVisual() {
+    const isToggle = state.save.settings.gasMode === 'toggle';
+    const active = isToggle ? touchState.gasToggled : touchState.gasPointers.size > 0;
+    el.btnGas.classList.toggle('active', active);
+    el.btnGas.textContent = isToggle && touchState.gasToggled ? 'GAS ON' : 'GAS';
+  }
+
   function clearAllInputs() {
     touchState.steer = 0;
     touchState.steerPointerId = null;
     touchState.joySteer = 0;
     touchState.joyPointerId = null;
+    touchState.gasToggled = false;
     touchState.gasPointers.clear();
     touchState.brakePointers.clear();
     touchState.nitroPointers.clear();
     el.btnLeft.classList.remove('active');
     el.btnRight.classList.remove('active');
-    el.btnGas.classList.remove('active');
+    updateGasButtonVisual();
     el.btnBrake.classList.remove('active');
     el.btnNitro.classList.remove('active');
     el.joystickKnob.style.transform = 'translate(0px, 0px)';
@@ -249,7 +303,28 @@
     domEl.addEventListener('pointercancel', end);
   }
 
-  wireHoldButton(el.btnGas, touchState.gasPointers);
+  el.btnGas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    Audio.init();
+    if (state.save.settings.gasMode === 'toggle') {
+      touchState.gasToggled = !touchState.gasToggled;
+      haptic(15);
+      updateGasButtonVisual();
+    } else {
+      el.btnGas.setPointerCapture(e.pointerId);
+      touchState.gasPointers.add(e.pointerId);
+      updateGasButtonVisual();
+    }
+  });
+  const endGas = (e) => {
+    touchState.gasPointers.delete(e.pointerId);
+    if (state.save.settings.gasMode !== 'toggle') {
+      updateGasButtonVisual();
+    }
+  };
+  el.btnGas.addEventListener('pointerup', endGas);
+  el.btnGas.addEventListener('pointercancel', endGas);
+
   wireHoldButton(el.btnBrake, touchState.brakePointers);
   wireHoldButton(el.btnNitro, touchState.nitroPointers);
 
@@ -334,7 +409,7 @@
     if (e.code === 'Escape') {
       if (state.mode === 'playing') setMode('paused');
       else if (state.mode !== 'title') setMode('playing');
-    } else if (e.code === 'KeyM' && state.mode === 'playing') {
+    } else if (e.code === 'KeyM' && state.mode === 'playing' && state.playMode === 'openworld') {
       setMode('map');
     } else if (e.code === 'KeyG' && state.mode === 'playing') {
       setMode('garage');
@@ -346,12 +421,138 @@
     keys[e.code] = false;
   });
 
+  // ---- Infinite Highway Setup Modal Logic ----
+  const BIOME_OPTIONS = [
+    { id: 'auto',     label: '🔄 Auto Cycle' },
+    { id: 'city',     label: '🏙️ Metro City' },
+    { id: 'rural',    label: '🌾 Rural Farms' },
+    { id: 'beach',    label: '🏖️ Sunset Beach' },
+    { id: 'pinewood', label: '🌲 Pinewood' },
+    { id: 'snow',     label: '❄️ Snowy Spruce' },
+    { id: 'canyon',   label: '🏜️ Redrock Canyon' },
+    { id: 'harbor',   label: '⚓ Harbor Docks' }
+  ];
+
+  function updateSliderLabels() {
+    const tVal = parseInt(el.sliderTraffic.value, 10);
+    const sVal = parseInt(el.sliderTopSpeed.value, 10);
+    el.valTraffic.textContent = tVal === 0 ? '0% (Empty)' : `${tVal}%`;
+    el.valTopSpeed.textContent = `${sVal.toLocaleString()} km/h`;
+
+    document.querySelectorAll('.preset-chip').forEach((chip) => {
+      const ds = chip.dataset.speed;
+      const stockKmh = Math.round(Cars.getEffectiveCarStats(state.save.selectedCar, state.save).maxSpeed * 0.36);
+      const match = ds === 'stock' ? Math.abs(sVal - stockKmh) <= 25 : parseInt(ds, 10) === sVal;
+      chip.classList.toggle('active', match);
+    });
+  }
+
+  function renderHighwayModal() {
+    const carStats = Cars.getEffectiveCarStats(state.save.selectedCar, state.save);
+    el.hwCarBadge.textContent = carStats.name;
+
+    el.hwBiomeGrid.innerHTML = '';
+    const curBiome = state.save.settings.highwayBiome || 'auto';
+    BIOME_OPTIONS.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.className = 'biome-chip' + (curBiome === opt.id ? ' active' : '');
+      btn.textContent = opt.label;
+      btn.addEventListener('click', () => {
+        state.save.settings.highwayBiome = opt.id;
+        highway.configure({ biomeSetting: opt.id });
+        Cars.saveGame(state.save);
+        renderHighwayModal();
+      });
+      el.hwBiomeGrid.appendChild(btn);
+    });
+
+    el.sliderTraffic.value = state.save.settings.highwayTraffic !== undefined ? state.save.settings.highwayTraffic : 70;
+    el.sliderTopSpeed.value = state.save.settings.highwayTopSpeed !== undefined ? state.save.settings.highwayTopSpeed : 450;
+    updateSliderLabels();
+  }
+
+  el.sliderTraffic.addEventListener('input', () => {
+    const val = parseInt(el.sliderTraffic.value, 10);
+    state.save.settings.highwayTraffic = val;
+    highway.configure({ trafficDensity: val });
+    updateSliderLabels();
+  });
+
+  el.sliderTopSpeed.addEventListener('input', () => {
+    const val = parseInt(el.sliderTopSpeed.value, 10);
+    state.save.settings.highwayTopSpeed = val;
+    highway.configure({ topSpeedKmh: val });
+    updateSliderLabels();
+  });
+
+  document.querySelectorAll('.preset-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      let val;
+      if (chip.dataset.speed === 'stock') {
+        const stockKmh = Math.round(Cars.getEffectiveCarStats(state.save.selectedCar, state.save).maxSpeed * 0.36);
+        val = Math.max(50, Math.min(2000, Math.round(stockKmh / 50) * 50));
+      } else {
+        val = parseInt(chip.dataset.speed, 10);
+      }
+      el.sliderTopSpeed.value = val;
+      state.save.settings.highwayTopSpeed = val;
+      highway.configure({ topSpeedKmh: val });
+      updateSliderLabels();
+    });
+  });
+
+  function launchInfiniteHighway(freshReset) {
+    Audio.init();
+    haptic(25);
+    const opts = {
+      biomeSetting: state.save.settings.highwayBiome || 'auto',
+      trafficDensity: state.save.settings.highwayTraffic !== undefined ? state.save.settings.highwayTraffic : 70,
+      topSpeedKmh: state.save.settings.highwayTopSpeed !== undefined ? state.save.settings.highwayTopSpeed : 450
+    };
+    const stats = Cars.getEffectiveCarStats(state.save.selectedCar, state.save);
+    if (freshReset || !state.highwayActiveRun) {
+      highway.reset(stats, opts);
+      state.highwayActiveRun = true;
+    } else {
+      highway.syncCarStats(stats);
+      highway.configure(opts);
+    }
+    state.playMode = 'highway';
+    Cars.saveGame(state.save);
+    setMode('playing');
+    const bDef = HighwayMod.getBiomeDef(highway.currentBiomeId);
+    showBanner(`INFINITE HIGHWAY • ${bDef.name.toUpperCase()}`, `Top Speed Cap ${opts.topSpeedKmh} km/h • Traffic ${opts.trafficDensity}%`, 2.6);
+  }
+
   // ---- HUD & Modal Button Listeners ----
   document.getElementById('btnPlay').addEventListener('click', () => {
     Audio.init();
     haptic(25);
+    state.playMode = 'openworld';
     setMode('playing');
-    showBanner('METRO DOWNTOWN', 'Tap Brake while turning at speed to drift!', 2.8);
+    showBanner('METRO DOWNTOWN', 'Tap Brake while turning at speed to drift!', 2.6);
+  });
+
+  document.getElementById('btnPlayHighway').addEventListener('click', () => {
+    Audio.init();
+    setMode('highway_setup');
+  });
+
+  document.getElementById('btnHighwaySetup').addEventListener('click', () => {
+    setMode('highway_setup');
+  });
+
+  document.getElementById('btnLaunchHighway').addEventListener('click', () => {
+    const fresh = state.playMode !== 'highway' || !state.highwayActiveRun;
+    launchInfiniteHighway(fresh);
+  });
+
+  document.getElementById('btnHwCancel').addEventListener('click', () => {
+    if (state.playMode === 'highway' && state.highwayActiveRun) {
+      setMode('playing');
+    } else {
+      setMode(state.prevMode === 'playing' ? 'playing' : 'title');
+    }
   });
 
   document.getElementById('btnTitleGarage').addEventListener('click', () => {
@@ -360,13 +561,28 @@
   });
 
   document.getElementById('btnHudGarage').addEventListener('click', () => setMode('garage'));
-  document.getElementById('btnCloseGarage').addEventListener('click', () => setMode('playing'));
+  document.getElementById('btnCloseGarage').addEventListener('click', () => {
+    if (state.prevMode === 'title' && !state.highwayActiveRun) {
+      state.playMode = 'openworld';
+    }
+    setMode('playing');
+  });
 
   document.getElementById('minimapBtn').addEventListener('click', () => setMode('map'));
   document.getElementById('btnCloseMap').addEventListener('click', () => setMode('playing'));
 
   document.getElementById('btnPause').addEventListener('click', () => setMode('paused'));
   document.getElementById('btnResume').addEventListener('click', () => setMode('playing'));
+
+  el.btnSwitchMode.addEventListener('click', () => {
+    if (state.playMode === 'openworld') {
+      setMode('highway_setup');
+    } else {
+      state.playMode = 'openworld';
+      setMode('playing');
+      showBanner('OPEN WORLD', 'Back in Overdrive Bay!', 2.0);
+    }
+  });
 
   document.getElementById('btnTimeCycle').addEventListener('click', () => {
     const order = ['cycle', 'day', 'sunset', 'night'];
@@ -381,9 +597,10 @@
 
   function triggerHornOrSiren() {
     Audio.init();
-    if (player.stats.hasSiren) {
-      player.sirenOn = !player.sirenOn;
-      showBanner(player.sirenOn ? 'SIREN ACTIVE' : 'SIREN OFF', 'Enforcer V8 Pursuit Mode', 1.4);
+    const activePlayer = state.playMode === 'highway' ? highway.player : player;
+    if (activePlayer.stats.hasSiren) {
+      activePlayer.sirenOn = !activePlayer.sirenOn;
+      showBanner(activePlayer.sirenOn ? 'SIREN ACTIVE' : 'SIREN OFF', 'Enforcer V8 Pursuit Mode', 1.4);
     } else {
       Audio.playHorn();
     }
@@ -410,6 +627,14 @@
     Cars.saveGame(state.save);
   });
 
+  el.optGasMode.addEventListener('click', () => {
+    state.save.settings.gasMode = state.save.settings.gasMode === 'toggle' ? 'hold' : 'toggle';
+    touchState.gasToggled = false;
+    updateGasButtonVisual();
+    renderPauseModal();
+    Cars.saveGame(state.save);
+  });
+
   el.optSound.addEventListener('click', () => {
     state.save.settings.sound = !state.save.settings.sound;
     Audio.setEnabled(state.save.settings.sound);
@@ -432,6 +657,10 @@
   });
 
   document.getElementById('btnRespawnRoad').addEventListener('click', () => {
+    if (state.playMode === 'highway') {
+      launchInfiniteHighway(true);
+      return;
+    }
     const dist = world.getDistrict(player.x, player.y);
     player.repairFull();
     player.teleport(dist.fastTravel.x, dist.fastTravel.y, dist.fastTravel.angle);
@@ -453,6 +682,11 @@
   });
 
   window.onAndroidBackPressed = function () {
+    if (state.mode === 'highway_setup') {
+      if (state.playMode === 'highway' && state.highwayActiveRun) setMode('playing');
+      else setMode(state.prevMode === 'playing' ? 'playing' : 'title');
+      return true;
+    }
     if (state.mode === 'garage' || state.mode === 'map' || state.mode === 'paused') {
       setMode('playing');
       return true;
@@ -464,7 +698,7 @@
     return false;
   };
 
-  // ---- Garage Rendering (includes Dirt Speed stat for Rally Car!) ----
+  // ---- Garage Rendering ----
   function renderGarage() {
     el.garageCash.textContent = state.save.cash.toLocaleString();
     el.garageCarList.innerHTML = '';
@@ -561,16 +795,14 @@
           addCash(-stats.price);
           state.save.ownedCars.push(carId);
           state.save.selectedCar = carId;
-          player.applyStats(Cars.getEffectiveCarStats(carId, state.save));
-          player.repairFull();
+          syncEquippedCarToBothModes();
           Audio.playMissionWin();
           haptic(45);
           Cars.saveGame(state.save);
           renderGarage();
         } else if (!equipped) {
           state.save.selectedCar = carId;
-          player.applyStats(Cars.getEffectiveCarStats(carId, state.save));
-          player.repairFull();
+          syncEquippedCarToBothModes();
           Audio.playCheckpoint();
           haptic(25);
           Cars.saveGame(state.save);
@@ -589,9 +821,7 @@
         sw.title = p.name;
         sw.addEventListener('click', () => {
           state.save.paints[carId] = p.id;
-          if (state.save.selectedCar === carId) {
-            player.applyStats(Cars.getEffectiveCarStats(carId, state.save));
-          }
+          if (state.save.selectedCar === carId) syncEquippedCarToBothModes();
           Cars.saveGame(state.save);
           renderGarage();
         });
@@ -615,9 +845,7 @@
             Audio.playPickup();
           }
           state.save.underglows[carId] = g.id;
-          if (state.save.selectedCar === carId) {
-            player.applyStats(Cars.getEffectiveCarStats(carId, state.save));
-          }
+          if (state.save.selectedCar === carId) syncEquippedCarToBothModes();
           Cars.saveGame(state.save);
           renderGarage();
         });
@@ -640,10 +868,7 @@
           if (lvl >= maxLvl || state.save.cash < cost) return;
           addCash(-cost);
           up[key] = lvl + 1;
-          if (state.save.selectedCar === carId) {
-            player.applyStats(Cars.getEffectiveCarStats(carId, state.save));
-            player.repairFull();
-          }
+          if (state.save.selectedCar === carId) syncEquippedCarToBothModes();
           Audio.playPickup();
           haptic(30);
           Cars.saveGame(state.save);
@@ -674,6 +899,10 @@
 
   function renderPauseModal() {
     applyControlVisibility();
+    el.btnSwitchMode.textContent = state.playMode === 'openworld' ? 'INFINITE HIGHWAY' : 'OPEN WORLD';
+    const isGasToggle = state.save.settings.gasMode === 'toggle';
+    el.optGasMode.textContent = isGasToggle ? 'Toggle' : 'Hold';
+    el.optGasMode.classList.toggle('on', isGasToggle);
     el.optSound.textContent = state.save.settings.sound ? 'ON' : 'OFF';
     el.optSound.classList.toggle('on', state.save.settings.sound);
     el.optHaptics.textContent = state.save.settings.haptics ? 'ON' : 'OFF';
@@ -684,7 +913,7 @@
     const bestJump = Math.max(0, ...Object.values(state.save.bestJumps || {}));
     const missionsDone = Object.keys(state.save.completedMissions || {}).length;
     el.recordsList.innerHTML = `
-      <div class="record-row"><span>Top Speed</span><strong>${state.save.topSpeedKmh} km/h</strong></div>
+      <div class="record-row"><span>Top Speed</span><strong>${state.save.topSpeedKmh.toLocaleString()} km/h</strong></div>
       <div class="record-row"><span>Best Single Drift</span><strong>${state.save.bestDrift.toLocaleString()} pts</strong></div>
       <div class="record-row"><span>Longest Stunt Jump</span><strong>${bestJump} m</strong></div>
       <div class="record-row"><span>Distance Driven</span><strong>${state.save.totalDistanceKm.toFixed(1)} km</strong></div>
@@ -755,9 +984,7 @@
       haptic(22);
       if (state.activeMission && state.activeMission.type === 'drift') {
         state.activeMission.score += points;
-        if (state.activeMission.score >= state.activeMission.targetScore) {
-          finishMission(true);
-        }
+        if (state.activeMission.score >= state.activeMission.targetScore) finishMission(true);
       }
     },
     onJumpLaunch(ramp) {
@@ -802,6 +1029,29 @@
     },
     onRespawn() {
       showBanner('BACK ON THE ROAD', 'Full armor & nitro restored!', 1.8);
+    }
+  };
+
+  const highwayCallbacks = {
+    onBiomeChange(biomeDef) {
+      showBanner(biomeDef.name.toUpperCase(), biomeDef.sub, 2.3);
+    },
+    onCash(amount) {
+      addCash(amount);
+    },
+    onNearMiss() {
+      Audio.playCheckpoint();
+      haptic(18);
+    },
+    onImpact(intensity) {
+      Audio.playImpact(intensity);
+      haptic(Math.round(18 + intensity * 30));
+    },
+    onDistance(px, kmh) {
+      state.save.totalDistanceKm += px / 9500;
+      if (kmh > state.save.topSpeedKmh) {
+        state.save.topSpeedKmh = kmh;
+      }
     }
   };
 
@@ -901,9 +1151,7 @@
         fx.spawnSparks(pr.x, pr.y, 6, col);
         if (state.activeMission && state.activeMission.type === 'smash') {
           state.activeMission.count++;
-          if (state.activeMission.count >= state.activeMission.targetCount) {
-            finishMission(true);
-          }
+          if (state.activeMission.count >= state.activeMission.targetCount) finishMission(true);
         }
       }
     }
@@ -927,11 +1175,8 @@
           m.cpIndex++;
           Audio.playCheckpoint();
           haptic(25);
-          if (m.cpIndex >= m.checkpoints.length) {
-            finishMission(true);
-          } else {
-            fx.addPopup(cp[0], cp[1] - 20, `CHECKPOINT ${m.cpIndex}/${m.checkpoints.length}`, '#facc15', 1.0);
-          }
+          if (m.cpIndex >= m.checkpoints.length) finishMission(true);
+          else fx.addPopup(cp[0], cp[1] - 20, `CHECKPOINT ${m.cpIndex}/${m.checkpoints.length}`, '#facc15', 1.0);
         }
       }
     }
@@ -968,82 +1213,153 @@
       const kbNitro = !!(keys['ShiftLeft'] || keys['ShiftRight'] || keys['KeyN']);
 
       const isJoy = state.save.settings.controlMode === 'joystick';
+      const isGasToggle = state.save.settings.gasMode === 'toggle';
+      const brakeVal = Math.max(touchState.brakePointers.size > 0 ? 1 : 0, kbBrake);
+      const activeSpeedKmh = state.playMode === 'highway' ? highway.player.speedKmh : player.speedKmh;
+      if (isGasToggle && touchState.gasToggled && brakeVal > 0 && activeSpeedKmh < 12) {
+        touchState.gasToggled = false;
+        updateGasButtonVisual();
+      }
+      const touchGas = isGasToggle
+        ? (touchState.gasToggled && brakeVal === 0 ? 1 : 0)
+        : (touchState.gasPointers.size > 0 ? 1 : 0);
+
       input.steer = Ent.clamp((isJoy ? touchState.joySteer : touchState.steer) + kbSteer, -1, 1);
-      input.gas = Math.max(touchState.gasPointers.size > 0 ? 1 : 0, kbGas);
-      input.brake = Math.max(touchState.brakePointers.size > 0 ? 1 : 0, kbBrake);
+      input.gas = Math.max(touchGas, kbGas);
+      input.brake = brakeVal;
       input.drift = kbDrift;
       input.nitro = touchState.nitroPointers.size > 0 || kbNitro;
 
-      player.update(dt, input, world, fx, playerCallbacks);
-      const nearestCopDist = traffic.update(dt, player, state.heat, state.save.settings.chillMode, fx, playerCallbacks);
-      updateWorldInteractions(dt);
-      fx.update(dt);
+      if (state.playMode === 'highway') {
+        highway.update(dt, input, highwayCallbacks);
+        const hp = highway.player;
+        const speedNorm = Math.min(1.35, hp.speedKmh / Math.max(250, highway.topSpeedKmh));
+        Audio.updateContinuous(dt, {
+          speedRatio: speedNorm,
+          throttle: input.gas,
+          enginePitch: hp.stats.enginePitch,
+          engineType: hp.stats.engineType,
+          driftIntensity: hp.driftIntensity,
+          onDirt: highway.currentBiomeId === 'snow',
+          nitroActive: hp.nitroActive,
+          airborne: false,
+          sirenVolume: hp.sirenOn ? 0.85 : 0
+        });
+        updateHighwayHUD(dt);
+        highway.render(state.timeOfDay);
+      } else {
+        player.update(dt, input, world, fx, playerCallbacks);
+        const nearestCopDist = traffic.update(dt, player, state.heat, state.save.settings.chillMode, fx, playerCallbacks);
+        updateWorldInteractions(dt);
+        fx.update(dt);
 
-      if (state.heat > 0) {
-        if (nearestCopDist > 780) {
-          state.cooldownTimer += dt;
-          state.bustedTimer = Math.max(0, state.bustedTimer - dt * 2);
-          if (state.cooldownTimer >= 8.0) {
-            const bonus = state.heat * 800;
-            state.save.escapes++;
-            addCash(bonus);
-            clearHeat();
-            Audio.playMissionWin();
-            haptic(55);
-            showBanner('POLICE EVADED!', `Escape Bonus +$${bonus.toLocaleString()}`, 2.8);
-          }
-        } else {
-          state.cooldownTimer = Math.max(0, state.cooldownTimer - dt * 1.5);
-          if (nearestCopDist < 105 && player.speed < 45) {
-            state.bustedTimer += dt;
-            if (state.bustedTimer >= 3.2) {
-              const fine = Math.min(state.save.cash, 250 * state.heat);
-              addCash(-fine);
+        if (state.heat > 0) {
+          if (nearestCopDist > 780) {
+            state.cooldownTimer += dt;
+            state.bustedTimer = Math.max(0, state.bustedTimer - dt * 2);
+            if (state.cooldownTimer >= 8.0) {
+              const bonus = state.heat * 800;
+              state.save.escapes++;
+              addCash(bonus);
               clearHeat();
-              player.repairFull();
-              Audio.playBusted();
-              haptic(80);
-              showBanner('BUSTED!', fine > 0 ? `Paid $${fine} ticket — Heat cleared!` : 'Warning issued — Heat cleared!', 2.8);
+              Audio.playMissionWin();
+              haptic(55);
+              showBanner('POLICE EVADED!', `Escape Bonus +$${bonus.toLocaleString()}`, 2.8);
             }
           } else {
-            state.bustedTimer = Math.max(0, state.bustedTimer - dt * 2);
+            state.cooldownTimer = Math.max(0, state.cooldownTimer - dt * 1.5);
+            if (nearestCopDist < 105 && player.speed < 45) {
+              state.bustedTimer += dt;
+              if (state.bustedTimer >= 3.2) {
+                const fine = Math.min(state.save.cash, 250 * state.heat);
+                addCash(-fine);
+                clearHeat();
+                player.repairFull();
+                Audio.playBusted();
+                haptic(80);
+                showBanner('BUSTED!', fine > 0 ? `Paid $${fine} ticket — Heat cleared!` : 'Warning issued — Heat cleared!', 2.8);
+              }
+            } else {
+              state.bustedTimer = Math.max(0, state.bustedTimer - dt * 2);
+            }
           }
         }
-      }
 
-      const sirenVol = player.sirenOn
-        ? 0.85
-        : state.heat > 0 && nearestCopDist < 1200
-          ? Ent.clamp(1 - nearestCopDist / 1200, 0, 1)
-          : 0;
-      Audio.updateContinuous(dt, {
-        speedRatio: player.speed / player.stats.maxSpeed,
-        throttle: input.gas,
-        enginePitch: player.stats.enginePitch,
-        engineType: player.stats.engineType,
-        driftIntensity: player.driftIntensity,
-        onDirt: player.surface === 'dirt' || player.surface === 'sand',
-        nitroActive: player.nitroActive,
-        airborne: player.z > 2,
-        sirenVolume: sirenVol
-      });
+        const sirenVol = player.sirenOn
+          ? 0.85
+          : state.heat > 0 && nearestCopDist < 1200
+            ? Ent.clamp(1 - nearestCopDist / 1200, 0, 1)
+            : 0;
+        Audio.updateContinuous(dt, {
+          speedRatio: player.speed / player.stats.maxSpeed,
+          throttle: input.gas,
+          enginePitch: player.stats.enginePitch,
+          engineType: player.stats.engineType,
+          driftIntensity: player.driftIntensity,
+          onDirt: player.surface === 'dirt' || player.surface === 'sand',
+          nitroActive: player.nitroActive,
+          airborne: player.z > 2,
+          sirenVolume: sirenVol
+        });
+
+        updateOpenWorldHUD(dt);
+        renderer.updateCamera(dt, player.x, player.y, player.vx, player.vy, player.speed, state.mode);
+        renderer.render(state);
+      }
 
       if (state.saveDirtyTimer > 0) {
         state.saveDirtyTimer -= dt;
         if (state.saveDirtyTimer <= 0) Cars.saveGame(state.save);
       }
-
-      updateHUD(dt);
-    } else if (state.mode === 'title') {
-      traffic.update(dt, { x: renderer.camX, y: renderer.camY, vx: 0, vy: 0, z: 99, radius: 1, speed: 0 }, 0, true, fx, playerCallbacks);
-      fx.update(dt);
+      return;
     }
 
-    renderer.updateCamera(dt, player.x, player.y, player.vx, player.vy, player.speed, state.mode);
-    renderer.render(state);
+    // Background render while on Title / Modals
+    if (state.playMode === 'highway' && state.highwayActiveRun && state.mode !== 'title') {
+      highway.render(state.timeOfDay);
+    } else {
+      if (state.mode === 'title') {
+        traffic.update(dt, { x: renderer.camX, y: renderer.camY, vx: 0, vy: 0, z: 99, radius: 1, speed: 0 }, 0, true, fx, playerCallbacks);
+        fx.update(dt);
+      }
+      renderer.updateCamera(dt, player.x, player.y, player.vx, player.vy, player.speed, state.mode);
+      renderer.render(state);
+    }
   }
 
-  function updateHUD(dt) {
+  function updateHighwayHUD(dt) {
+    const hp = highway.player;
+    el.hudSpeed.textContent = hp.speedKmh.toLocaleString();
+    el.hudCash.textContent = state.save.cash.toLocaleString();
+
+    const hpPct = Math.round((hp.hp / hp.maxHp) * 100);
+    el.hpBar.style.width = hpPct + '%';
+    el.hpText.textContent = hpPct + '%';
+
+    const nitroPct = Math.round((hp.nitro / hp.stats.nitroCapacity) * 100);
+    el.nitroBar.style.width = nitroPct + '%';
+    el.nitroText.textContent = nitroPct + '%';
+    el.btnNitro.classList.toggle('ready', nitroPct > 20);
+
+    el.hwDist.textContent = (highway.distanceMeters / 1000).toFixed(2) + ' km';
+    const bDef = HighwayMod.getBiomeDef(highway.currentBiomeId);
+    el.hwBiomeName.textContent = (bDef.snow ? '❄️ ' : '') + bDef.name.toUpperCase();
+    el.hwCapLabel.textContent = `MAX ${highway.topSpeedKmh} KM/H • TRAFFIC ${highway.trafficDensity}%`;
+
+    if (highway.nearMissCombo > 1) {
+      el.hwStreak.classList.remove('hidden');
+      el.hwStreak.textContent = `NEAR MISS x${highway.nearMissCombo}`;
+    } else {
+      el.hwStreak.classList.add('hidden');
+    }
+
+    if (state.bannerTimer > 0) {
+      state.bannerTimer -= dt;
+      if (state.bannerTimer <= 0) el.bannerToast.classList.add('hidden');
+    }
+  }
+
+  function updateOpenWorldHUD(dt) {
     el.hudSpeed.textContent = player.speedKmh;
     el.hudCash.textContent = state.save.cash.toLocaleString();
     el.hudCrates.textContent = `${state.save.collectedCrates.length}/${world.collectibles.length}`;
@@ -1105,9 +1421,7 @@
 
     if (state.bannerTimer > 0) {
       state.bannerTimer -= dt;
-      if (state.bannerTimer <= 0) {
-        el.bannerToast.classList.add('hidden');
-      }
+      if (state.bannerTimer <= 0) el.bannerToast.classList.add('hidden');
     }
   }
 
@@ -1123,5 +1437,5 @@
   el.hudCrates.textContent = `${state.save.collectedCrates.length}/${world.collectibles.length}`;
   requestAnimationFrame(tick);
 
-  window.__overdrive = { state, setMode };
+  window.__overdrive = { state, setMode, launchInfiniteHighway };
 })();
